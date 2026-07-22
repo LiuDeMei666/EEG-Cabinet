@@ -1,0 +1,43 @@
+llm:
+  api_key_env: DASHSCOPE_API_KEY
+  base_url_env: DASHSCOPE_BASE_URL
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  supervisor_model: qwen3-max
+  subagent_model: qwen-flash
+  timeout_seconds: 120
+  json_retries: 2
+
+runtime:
+  runs_dir: runs
+  allowed_data_roots:
+    - /home/quanyj/LIUDEMEI/data
+  report_language: auto
+  max_replans: 1
+
+assets:
+  sleep_checkpoint: assets/checkpoints/sleepStage.pth
+  bi_encoder: assets/models/all-MiniLM-L6-v2
+  cross_encoder: assets/models/ms-marco-MiniLM-L-6-v2
+
+rag:
+  enabled: true
+  knowledge_dir: knowledge
+  index_dir: knowledge/indexes
+  chunk_tokens: 512
+  chunk_overlap: 64
+  coarse_top_n: 20
+  final_top_k: 5
+  rerank_threshold: 0.5
+
+tools:
+  feature_max_samples: 1000000
+  nonlinear_max_samples: 2000
+  workload_window_seconds: 30
+  workload_max_windows: 300
+  trend_threshold: 0.20
+  stability_stable_threshold: 80.0
+  stability_variable_threshold: 60.0
+  quality_pass_threshold: 70.0
+  slow_wave_band: [0.5, 2.0]
+  slow_wave_min_peak_to_peak_uv: 75.0
+

@@ -1,0 +1,63 @@
+[
+  {
+    "id": "Figure_3",
+    "difficulty": "Low",
+    "query": "Load sub023.edf, draw the Sleep Hypnogram.",
+    "ground_truth": {
+      "routing": [["SleepAgent"]],
+      "must_have_tools": ["EEGFileLoader", "SleepStager", "SleepHypnogramsPloter"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "SleepStager", "SleepHypnogramsPloter"]
+  },
+  {
+    "id": "Figure_4",
+    "difficulty": "Medium",
+    "query": "Load sub023.edf, apply 0.5-30 Hz filter, plot the filtered EEG PSD, and extract frequency domain features.",
+    "ground_truth": {
+      "routing": [["SleepAgent", "EmotionAgent"]],
+      "must_have_tools": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter", "EEGFeatureAnalysis"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter", "EEGFeatureAnalysis"]
+  },
+  {
+    "id": "Figure_5",
+    "difficulty": "High",
+    "query": "Load sub023.edf. Analyze Mental Fatigue Workload and Emotional Stability and detect deep sleep (N3 Slow Waves) and sleep efficiency to assess if emotion has affected restorative sleep.",
+    "ground_truth": {
+      "routing": [["EmotionAgent"], ["SleepAgent"]],
+      "must_have_tools": ["EEGFileLoader", "MentalWorkloadCalculator", "EmotionStabilityAnalyzer", "SleepStager", "SleepSlowWaveDetector", "SleepReportGenerator"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "MentalWorkloadCalculator", "EmotionStabilityAnalyzer", "SleepStager", "SleepSlowWaveDetector", "SleepReportGenerator"]
+  },
+  {
+    "id": "Figure_6",
+    "difficulty": "Low",
+    "query": "Load the file_name file, extract the first 30 seconds of EEG signals, and visualize them.",
+    "ground_truth": {
+      "routing": [["SleepAgent", "EmotionAgent"]],
+      "must_have_tools": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter"]
+  },
+  {
+    "id": "Figure_7",
+    "difficulty": "Medium",
+    "query": "Load the file_name file, check data quality first, perform 0.5-40 Hz bandpass filtering, then extract Time Domain features, and finally plot the PSD to confirm the spectral distribution.",
+    "ground_truth": {
+      "routing": [["SleepAgent", "EmotionAgent"]],
+      "must_have_tools": ["EEGFileLoader", "EEGQualityAssessor", "EEGPreprocessor", "EEGFeatureAnalysis", "EEGPloter"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "EEGQualityAssessor", "EEGPreprocessor", "EEGFeatureAnalysis", "EEGPloter"]
+  },
+  {
+    "id": "Figure_8",
+    "difficulty": "High",
+    "query": "Load the file_name file, 1) visualize the PSD distribution in the Alpha band; 2) analyze the complexity of emotional stability; 3) examine the sleep architecture report to assess ease of falling asleep.",
+    "ground_truth": {
+      "routing": [["EmotionAgent"], ["SleepAgent"]],
+      "must_have_tools": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter", "EmotionStabilityAnalyzer", "SleepStager", "SleepReportGenerator"]
+    },
+    "expected_tool_order": ["EEGFileLoader", "EEGPreprocessor", "EEGPloter", "EmotionStabilityAnalyzer", "SleepStager", "SleepReportGenerator"]
+  }
+]
+

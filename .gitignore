@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.env
+assets/models/
+assets/checkpoints/
+knowledge/indexes/
+knowledge/shared/existing_eegagent_docs/
+runs/
+dist/
+build/
+*.egg-info/

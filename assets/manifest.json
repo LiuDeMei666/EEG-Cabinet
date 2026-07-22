@@ -1,0 +1,15 @@
+{
+  "sleep_checkpoint": {
+    "path": "assets/checkpoints/sleepStage.pth",
+    "sha256": "3141d6b52e3dab53e431edac19be0c6ced36bad97ffcaabdffc557e6d86175bb"
+  },
+  "models": {
+    "sentence-transformers/all-MiniLM-L6-v2": "assets/models/all-MiniLM-L6-v2",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "assets/models/ms-marco-MiniLM-L-6-v2"
+  },
+  "copied_docs": [
+    "knowledge/shared/existing_eegagent_docs/Guideline7-GuidelinesforEEGReporting_v1.pdf",
+    "knowledge/shared/existing_eegagent_docs/glossary_clean.txt",
+    "knowledge/shared/existing_eegagent_docs/ACNSStandardizedCriticalCareEEGTerminology_rev2021.pdf"
+  ]
+}

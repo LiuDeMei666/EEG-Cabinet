@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+
+AGENT_DESCRIPTIONS = {
+    "SleepAgent": "Sleep staging, hypnograms, N3 slow waves, sleep architecture metrics and reports.",
+    "EmotionAgent": "General EEG processing plus mental workload, fatigue and emotional stability analysis.",
+}
+
+
+def supervisor_dispatch_messages(
+    query: str, history: list[dict[str, str]], state: dict[str, Any]
+) -> list[dict[str, str]]:
+    agents = "\n".join(f"- {name}: {description}" for name, description in AGENT_DESCRIPTIONS.items())
+    system = f"""[BRAINAGENT_SUPERVISOR_DISPATCH]
+You are the Central Orchestrator (Supervisor) for an EEG Analysis System.
+You are strictly tool-free. Parse user intent and dispatch self-contained tasks to specialized agents.
+
+AVAILABLE SUB-AGENTS
+{agents}
+
+ROUTING RULES
+1. Map a single-domain request directly to one agent.
+2. For multiple domains or causal questions, schedule every relevant agent in logical order.
+3. Atomic requests must remain atomic. Do not append helpful downstream steps.
+4. For high-level composite goals, decompose the complete requested workflow.
+5. Use no dispatch only for chitchat, capability questions, or answers already present in state/history.
+6. task_content must be executable without access to the full conversation.
+
+Return one JSON object only:
+{{
+  "thought_process": "brief routing rationale",
+  "needs_dispatch": true,
+  "direct_response": null,
+  "task_queue": [{{"target_agent": "SleepAgent", "task_content": "self-contained instruction"}}]
+}}
+"""
+    user = json.dumps(
+        {"conversation_history": history[-10:], "current_system_state": state, "user_input": query},
+        ensure_ascii=False,
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def subagent_plan_messages(
+    agent: str,
+    task: str,
+    tools: list[dict[str, Any]],
+    shared_context: list[dict[str, Any]],
+    state: dict[str, Any],
+    error_feedback: str | None = None,
+) -> list[dict[str, str]]:
+    system = f"""[BRAINAGENT_SUBAGENT_PLAN:{agent}]
+You are {agent}, a specialized EEG executor. You cannot see the global conversation.
+You may use only the tools listed below. Every tool reads and updates shared state.
+
+TOOL USAGE PROTOCOL
+{json.dumps(tools, ensure_ascii=False)}
+
+DECISION PROTOCOL
+1. Focus strictly on the assigned task.
+2. If current state or workflow context fully answers it, return an empty plan.
+3. Otherwise decompose it into atomic goals and output the COMPLETE ordered tool sequence in one response.
+4. Include user-specified parameters; use an empty object for unspecified defaults.
+5. Never invent a tool or parameter. Respect prerequisites and file-path safety.
+
+Return one JSON object only:
+{{"thought": "brief plan rationale", "plan": [{{"tool_name": "ExactToolName", "tool_args": {{}}}}]}}
+"""
+    user = {
+        "assigned_task": task,
+        "workflow_context": shared_context,
+        "current_system_state": state,
+    }
+    if error_feedback:
+        user["previous_execution_error"] = error_feedback
+        user["instruction"] = "Repair the plan. Include only actions still needed to complete the assigned task."
+    return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(user, ensure_ascii=False)}]
+
+
+def subagent_report_messages(
+    agent: str,
+    task: str,
+    shared_context: list[dict[str, Any]],
+    execution_results: list[dict[str, Any]],
+    knowledge: list[dict[str, Any]],
+    state: dict[str, Any],
+) -> list[dict[str, str]]:
+    system = f"""[BRAINAGENT_SUBAGENT_REPORT:{agent}]
+You are {agent}. Synthesize completed tool outputs into a concise professional sub-report for the Supervisor.
+State success or failure, include important numerical results, identify limitations, and use reference knowledge only
+when it is relevant. Do not fabricate missing results. All medical interpretations are research-use only.
+Return exactly one JSON object:
+{{"status": "success" or "error", "agent": "{agent}", "task": "brief task", "result": "detailed report"}}
+"""
+    payload = {
+        "assigned_task": task,
+        "workflow_context": shared_context,
+        "execution_outputs": execution_results,
+        "reference_knowledge": knowledge,
+        "current_system_state": state,
+    }
+    return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def supervisor_synthesis_messages(
+    query: str, sub_reports: list[dict[str, Any]], state: dict[str, Any]
+) -> list[dict[str, str]]:
+    system = """[BRAINAGENT_SUPERVISOR_SYNTHESIS]
+You are the tool-free BrainAgent Supervisor. Synthesize, do not concatenate, the sub-agent reports.
+Address the user's original request, connect cross-domain findings only when supported, preserve numerical values,
+state limitations, and end with a research-use/not-medical-diagnosis notice. Reply in the same language as the user.
+Return one JSON object only: {"response": "final user-facing response"}.
+"""
+    payload = {"user_query": query, "sub_reports": sub_reports, "current_system_state": state}
+    return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
