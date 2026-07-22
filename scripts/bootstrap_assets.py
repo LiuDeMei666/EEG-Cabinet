@@ -10,6 +10,14 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_EEGAGENT = Path("/home/quanyj/LIUDEMEI/projects/EEG/EEGAgent")
+MODEL_FILES = {
+    "config.json",
+    "model.safetensors",
+    "special_tokens_map.json",
+    "tokenizer_config.json",
+    "tokenizer.json",
+    "vocab.txt",
+}
 
 
 def sha256(path: Path) -> str:
@@ -18,6 +26,18 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def prune_model_directory(path: Path) -> None:
+    """Remove unused framework/ONNX variants from a verified project-local model directory."""
+    models_root = (PROJECT_ROOT / "assets" / "models").resolve()
+    resolved = path.resolve()
+    resolved.relative_to(models_root)
+    for child in resolved.iterdir():
+        if child.is_file() and child.name not in MODEL_FILES:
+            child.unlink()
+        elif child.is_dir():
+            shutil.rmtree(child)
 
 
 def main() -> int:
@@ -46,7 +66,8 @@ def main() -> int:
         "cross-encoder/ms-marco-MiniLM-L-6-v2": models / "ms-marco-MiniLM-L-6-v2",
     }
     for repository, target in repositories.items():
-        snapshot_download(repo_id=repository, local_dir=target)
+        snapshot_download(repo_id=repository, local_dir=target, allow_patterns=sorted(MODEL_FILES))
+        prune_model_directory(target)
 
     copied_docs = []
     if not args.skip_existing_docs:
@@ -75,4 +96,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
