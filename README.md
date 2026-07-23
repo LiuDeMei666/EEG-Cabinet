@@ -29,6 +29,10 @@ Set the live API key only in the environment:
 export DASHSCOPE_API_KEY='...'
 ```
 
+Alternatively, put `BRAINAGENT_API_KEY`, `BRAINAGENT_BASE_URL`,
+`BRAINAGENT_SUPERVISOR_MODEL`, and `BRAINAGENT_SUBAGENT_MODEL` in the project-root
+`.env` file. The file is loaded automatically and is excluded from Git.
+
 Optional overrides are `DASHSCOPE_BASE_URL`, `BRAINAGENT_SUPERVISOR_MODEL`, and
 `BRAINAGENT_SUBAGENT_MODEL`.
 

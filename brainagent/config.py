@@ -8,6 +8,21 @@ from typing import Any
 import yaml
 
 
+def _load_project_env(path: Path) -> None:
+    """Load a project-local .env without overriding an existing process environment."""
+    if not path.exists():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key:
+            os.environ.setdefault(key, value)
+
+
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(base)
     for key, value in override.items():
@@ -27,6 +42,7 @@ def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> di
 
     # default.yaml lives in <project>/config. Keep every relative path project-local.
     project_root = config_path.parent.parent
+    _load_project_env(project_root / ".env")
     config["_project_root"] = str(project_root)
     for section, keys in {
         "runtime": ["runs_dir"],
@@ -40,7 +56,11 @@ def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> di
 
     llm = config.setdefault("llm", {})
     base_env = llm.get("base_url_env", "DASHSCOPE_BASE_URL")
-    llm["base_url"] = os.environ.get(base_env, llm.get("base_url", "")).strip()
+    llm["base_url"] = (
+        os.environ.get("BRAINAGENT_BASE_URL")
+        or os.environ.get(base_env)
+        or llm.get("base_url", "")
+    ).strip()
     llm["supervisor_model"] = os.environ.get(
         "BRAINAGENT_SUPERVISOR_MODEL", llm.get("supervisor_model", "qwen3-max")
     )
@@ -52,5 +72,4 @@ def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> di
 
 def api_key_from_config(config: dict[str, Any]) -> str:
     key_name = config.get("llm", {}).get("api_key_env", "DASHSCOPE_API_KEY")
-    return os.environ.get(key_name, "").strip()
-
+    return (os.environ.get("BRAINAGENT_API_KEY") or os.environ.get(key_name, "")).strip()
