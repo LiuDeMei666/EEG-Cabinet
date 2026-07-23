@@ -22,11 +22,24 @@ def eeg_file(tmp_path: Path) -> Path:
         [
             18e-6 * np.sin(2 * np.pi * 10 * time) + 5e-6 * rng.normal(size=len(time)),
             14e-6 * np.sin(2 * np.pi * 6 * time) + 5e-6 * rng.normal(size=len(time)),
+            16e-6 * np.sin(2 * np.pi * 9.5 * time) + 5e-6 * rng.normal(size=len(time)),
+            13e-6 * np.sin(2 * np.pi * 10.5 * time) + 5e-6 * rng.normal(size=len(time)),
         ]
     )
     n3 = (time >= 180) & (time < 240)
     data[:, n3] += 90e-6 * np.sin(2 * np.pi * time[n3])
-    info = mne.create_info(["EEG Fpz-Cz", "EEG Pz-Oz"], sfreq, ch_types=["eeg", "eeg"])
+    spindle = (time >= 125) & (time < 126.2)
+    data[:, spindle] += 45e-6 * np.sin(2 * np.pi * 13 * time[spindle])
+    arousal = (time >= 165) & (time < 169)
+    data[:, arousal] += 70e-6 * np.sin(2 * np.pi * 20 * time[arousal])
+    trough = int(150 * sfreq)
+    data[:, trough : trough + int(0.25 * sfreq)] -= 130e-6
+    data[:, trough + int(0.25 * sfreq) : trough + int(0.65 * sfreq)] += 90e-6
+    info = mne.create_info(
+        ["EEG Fpz-Cz", "EEG Pz-Oz", "F3", "F4"],
+        sfreq,
+        ch_types=["eeg", "eeg", "eeg", "eeg"],
+    )
     raw = mne.io.RawArray(data, info, verbose=False)
     raw.set_annotations(
         mne.Annotations(
@@ -59,4 +72,3 @@ def test_config(tmp_path: Path) -> dict:
 class EmptyRAG:
     def retrieve(self, query: str, agent: str):
         return []
-

@@ -39,8 +39,11 @@ def eeg_data(raw: Any, max_samples: int | None = None) -> tuple[np.ndarray, list
     data = raw.get_data(picks=picks)
     sampled = False
     if max_samples and data.shape[1] > max_samples:
-        indices = np.linspace(0, data.shape[1] - 1, max_samples, dtype=int)
-        data = data[:, indices]
+        # Keep the original sampling interval. Uniform index decimation without
+        # an anti-aliasing filter corrupts EEG band powers while still claiming
+        # the original sampling rate.
+        start = (data.shape[1] - max_samples) // 2
+        data = data[:, start : start + max_samples]
         sampled = True
     return data, [raw.ch_names[i] for i in picks], float(raw.info["sfreq"]), sampled
 
@@ -192,4 +195,3 @@ def channel_records(names: list[str], values: dict[str, np.ndarray]) -> dict[str
             value = float(np.asarray(array)[index])
             records[name][key] = value if math.isfinite(value) else None
     return records
-

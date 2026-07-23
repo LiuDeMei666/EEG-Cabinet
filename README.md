@@ -1,17 +1,20 @@
-# BrainAgent MVP
+# BrainAgent reproduction
 
-An independent, paper-informed implementation of **BrainAgent: A Large Language Model-Driven Multi-Agent Framework for
-Autonomous Brain Signal Understanding**. It reproduces the disclosed hierarchy and representative workflows; it does not
-claim to reproduce unpublished author code, weights, thresholds, or reported numerical results.
+An independent implementation of **BrainAgent: A Large Language Model-Driven Multi-Agent Framework for Autonomous Brain
+Signal Understanding**. It reproduces the disclosed hierarchy, all 20 named tools, the two-stage RAG design, a reconstructed
+60-task benchmark, the 6+4 subject protocol, and the paper's TCR/R-ACC/TCE/latency reporting.
+
+The authors have not released their code or complete 60-task supplementary JSON. This project labels reconstructed tasks and
+transparent signal-processing thresholds explicitly; it does not present them as unpublished author artifacts.
 
 ## What is implemented
 
 - Tool-free Supervisor with validated JSON routing and final synthesis
 - Context-isolated SleepAgent and EmotionAgent with complete-plan execution
 - Per-run shared EEG state, tool access control, error/replan handling, JSONL traces, and artifacts
-- Five shared tools, four sleep tools, and two emotion tools used by paper Figures 3-8
+- Six shared tools, nine sleep tools, and five emotion tools (the complete paper tool inventory)
 - Shared/sleep/emotion RAG with MiniLM+FAISS retrieval and Cross-Encoder reranking
-- Python API, one-shot CLI, interactive CLI, index builder, and paper-example benchmark
+- Python API, one-shot CLI, interactive CLI, index builder, 60-task resumable benchmark, and output-quality evaluation
 
 All clinical-looking output is explicitly research-use only.
 
@@ -56,8 +59,23 @@ print(result["response"])
 python -m brainagent run --eeg /path/to/file.edf --annotation /path/to/labels.edf --query "..."
 python -m brainagent chat --eeg /path/to/file.edf --annotation /path/to/labels.edf
 python -m brainagent benchmark --eeg /path/to/file.edf --annotation /path/to/labels.edf --mock
+python scripts/download_paper_data.py --root /path/to/brainagent-paper-data
+python -m brainagent reproduce \
+  --data-root /path/to/brainagent-paper-data \
+  --output results/deepseek_reproduction \
+  --experiments v4-flash early
+python -m brainagent output-quality \
+  --data-root /path/to/brainagent-paper-data \
+  --output results/deepseek_output_quality
 pytest
 ```
 
 Without `DASHSCOPE_API_KEY`, the benchmark automatically uses the deterministic offline mock planner. Normal `run` and
 `chat` require either a live API key or the explicit `--mock` flag.
+
+`reproduce` also accepts exact `--task-ids` and `--subject-ids` filters for controlled comparisons. Output-quality evaluation
+uses whole-recording signal processing so its numerical fields are compared against an independent exact reference rather
+than the runtime sampling shortcut.
+
+See [REPRODUCTION.md](REPRODUCTION.md) for model labels, benchmark definitions, resumability, paper-reference metrics, and
+result files.

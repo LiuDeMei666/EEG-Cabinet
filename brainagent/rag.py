@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -30,20 +31,29 @@ class TwoStageRAG:
         self._cross_model = None
         self._indexes: dict[str, Any] = {}
         self._records: dict[str, list[dict[str, Any]]] = {}
+        self._load_lock = threading.RLock()
 
     @property
     def enabled(self) -> bool:
         return bool(self.rag.get("enabled", True))
 
     def _load_bi(self) -> None:
-        if self._bi_model is None:
+        if self._bi_model is not None:
+            return
+        with self._load_lock:
+            if self._bi_model is not None:
+                return
             if not self.bi_path.exists():
                 raise FileNotFoundError(f"Bi-encoder missing: {self.bi_path}. Run bootstrap_assets.py")
             self._bi_tokenizer = AutoTokenizer.from_pretrained(self.bi_path, local_files_only=True)
             self._bi_model = AutoModel.from_pretrained(self.bi_path, local_files_only=True).to(self.device).eval()
 
     def _load_cross(self) -> None:
-        if self._cross_model is None:
+        if self._cross_model is not None:
+            return
+        with self._load_lock:
+            if self._cross_model is not None:
+                return
             if not self.cross_path.exists():
                 raise FileNotFoundError(f"Cross-encoder missing: {self.cross_path}. Run bootstrap_assets.py")
             self._cross_tokenizer = AutoTokenizer.from_pretrained(self.cross_path, local_files_only=True)
@@ -123,13 +133,16 @@ class TwoStageRAG:
     def _load_namespace(self, namespace: str) -> bool:
         if namespace in self._indexes:
             return True
-        index_path = self.index_dir / f"{namespace}.faiss"
-        records_path = self.index_dir / f"{namespace}.json"
-        if not index_path.exists() or not records_path.exists():
-            return False
-        self._indexes[namespace] = faiss.read_index(str(index_path))
-        self._records[namespace] = json.loads(records_path.read_text(encoding="utf-8"))
-        return True
+        with self._load_lock:
+            if namespace in self._indexes:
+                return True
+            index_path = self.index_dir / f"{namespace}.faiss"
+            records_path = self.index_dir / f"{namespace}.json"
+            if not index_path.exists() or not records_path.exists():
+                return False
+            self._indexes[namespace] = faiss.read_index(str(index_path))
+            self._records[namespace] = json.loads(records_path.read_text(encoding="utf-8"))
+            return True
 
     def retrieve(self, query: str, agent: str) -> list[dict[str, Any]]:
         if not self.enabled:

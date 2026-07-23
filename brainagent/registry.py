@@ -3,7 +3,8 @@ from __future__ import annotations
 import inspect
 import time
 from dataclasses import dataclass
-from typing import Any, Callable
+from types import UnionType
+from typing import Any, Callable, Literal, Union, get_args, get_origin, get_type_hints
 
 from .schemas import sanitize
 from .state import SharedState
@@ -11,6 +12,41 @@ from .state import SharedState
 
 class ToolError(RuntimeError):
     pass
+
+
+def _json_schema(annotation: Any) -> dict[str, Any]:
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin is Literal:
+        values = list(arguments)
+        first = values[0] if values else ""
+        json_type = (
+            "boolean"
+            if isinstance(first, bool)
+            else "integer"
+            if isinstance(first, int)
+            else "number"
+            if isinstance(first, float)
+            else "string"
+        )
+        return {"type": json_type, "enum": values}
+    if origin in {Union, UnionType}:
+        concrete = [item for item in arguments if item is not type(None)]
+        return _json_schema(concrete[0]) if concrete else {"type": "string"}
+    if origin in {list, tuple, set, frozenset}:
+        schema: dict[str, Any] = {"type": "array"}
+        if arguments:
+            schema["items"] = _json_schema(arguments[0])
+        return schema
+    if annotation is bool:
+        return {"type": "boolean"}
+    if annotation is int:
+        return {"type": "integer"}
+    if annotation is float:
+        return {"type": "number"}
+    if annotation is str:
+        return {"type": "string"}
+    return {"type": "string"}
 
 
 @dataclass(frozen=True)
@@ -22,26 +58,18 @@ class ToolSpec:
 
     def schema(self) -> dict[str, Any]:
         signature = inspect.signature(self.function)
+        type_hints = get_type_hints(self.function)
         properties: dict[str, Any] = {}
         required: list[str] = []
         for name, parameter in signature.parameters.items():
             if name == "state":
                 continue
-            annotation = parameter.annotation
-            text = str(annotation)
-            if "bool" in text:
-                json_type = "boolean"
-            elif "int" in text:
-                json_type = "integer"
-            elif "float" in text:
-                json_type = "number"
-            elif "list" in text or "tuple" in text:
-                json_type = "array"
-            else:
-                json_type = "string"
-            properties[name] = {"type": json_type}
+            annotation = type_hints.get(name, parameter.annotation)
+            properties[name] = _json_schema(annotation)
             if parameter.default is inspect.Parameter.empty:
                 required.append(name)
+            elif parameter.default is not None:
+                properties[name]["default"] = parameter.default
         return {
             "name": self.name,
             "description": self.description,

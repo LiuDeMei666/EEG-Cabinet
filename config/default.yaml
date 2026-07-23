@@ -38,6 +38,12 @@ tools:
   stability_stable_threshold: 80.0
   stability_variable_threshold: 60.0
   quality_pass_threshold: 70.0
+  spindle_band: [11.0, 16.0]
+  spindle_duration_seconds: [0.5, 2.0]
+  k_complex_band: [0.3, 4.0]
+  k_complex_negative_threshold_uv: 75.0
+  k_complex_peak_to_peak_uv: 100.0
   slow_wave_band: [0.5, 2.0]
   slow_wave_min_peak_to_peak_uv: 75.0
-
+  arousal_band: [8.0, 30.0]
+  faa_neutral_threshold: 0.05

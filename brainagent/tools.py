@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import matplotlib
 
@@ -11,6 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mne
 import numpy as np
+import pandas as pd
 import torch
 from scipy import signal as sp_signal
 
@@ -51,10 +52,25 @@ def _artifact_path(state: SharedState, stem: str, suffix: str = ".png") -> Path:
 
 def _matching_channels(raw: Any, requested: list[str]) -> list[str]:
     lookup = {normalize_channel(name): name for name in raw.ch_names}
+    channel_types = dict(zip(raw.ch_names, raw.get_channel_types()))
     matched = []
     missing = []
     for name in requested:
-        actual = lookup.get(normalize_channel(name))
+        target = normalize_channel(name)
+        actual = lookup.get(target)
+        if not actual:
+            candidates = [
+                channel
+                for key, channel in lookup.items()
+                if key.startswith(target) or target in key
+            ]
+            eeg_candidates = [
+                channel for channel in candidates if channel_types.get(channel) == "eeg"
+            ]
+            if len(eeg_candidates) == 1:
+                actual = eeg_candidates[0]
+            else:
+                actual = candidates[0] if len(candidates) == 1 else None
         if actual:
             matched.append(actual)
         else:
@@ -62,6 +78,70 @@ def _matching_channels(raw: Any, requested: list[str]) -> list[str]:
     if missing:
         raise ValueError(f"Channels not present: {missing}")
     return matched
+
+
+def _read_annotations(path: Path) -> mne.Annotations:
+    if path.suffix.lower() != ".tsv":
+        return mne.read_annotations(path)
+    frame = pd.read_csv(path, sep="\t")
+    required = {"onset", "duration"}
+    if not required.issubset(frame.columns):
+        raise ValueError(f"BIDS event file is missing columns: {sorted(required - set(frame.columns))}")
+    description_column = next(
+        (name for name in ("trial_type", "sleep_stage", "stage", "value") if name in frame.columns),
+        None,
+    )
+    if description_column is None:
+        raise ValueError("BIDS event file has no trial_type/sleep_stage/stage/value column")
+    usable = frame.dropna(subset=["onset", "duration", description_column])
+    return mne.Annotations(
+        onset=usable["onset"].astype(float).tolist(),
+        duration=usable["duration"].astype(float).tolist(),
+        description=usable[description_column].astype(str).tolist(),
+    )
+
+
+def _apply_channel_types(raw: Any, path: Path) -> None:
+    mapping: dict[str, str] = {}
+    companion = path.with_name(path.stem.replace("_eeg", "_channels") + ".tsv")
+    if companion.exists():
+        frame = pd.read_csv(companion, sep="\t")
+        if {"name", "type"}.issubset(frame.columns):
+            aliases = {
+                "EEG": "eeg",
+                "EOG": "eog",
+                "EMG": "emg",
+                "ECG": "ecg",
+                "EKG": "ecg",
+                "RESP": "resp",
+                "MISC": "misc",
+            }
+            for _, row in frame.iterrows():
+                name = str(row["name"])
+                channel_type = aliases.get(str(row["type"]).upper(), "misc")
+                if name in raw.ch_names:
+                    mapping[name] = channel_type
+    # Some converted sleep datasets label every physical channel as EEG. Apply
+    # high-confidence physiological name overrides after reading the sidecar.
+    for name in raw.ch_names:
+        normalized = normalize_channel(name)
+        if (
+            "eog" in normalized
+            or normalized.startswith(("loc", "roc"))
+            or normalized in {"e1m2", "e2m2"}
+        ):
+            mapping[name] = "eog"
+        elif any(token in normalized for token in ("emg", "chin")):
+            mapping[name] = "emg"
+        elif any(token in normalized for token in ("ecg", "ekg")):
+            mapping[name] = "ecg"
+        elif (
+            any(token in normalized for token in ("sao2", "spo2", "resp", "airflow"))
+            or normalized.startswith(("dc", "x"))
+        ):
+            mapping[name] = "misc"
+    if mapping:
+        raw.set_channel_types(mapping, on_unit_change="ignore", verbose=False)
 
 
 @registry.register(
@@ -85,13 +165,14 @@ def eeg_file_loader(state: SharedState, file_path: str = "", label_path: str = "
             raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
         else:
             raise ValueError(f"Unsupported EEG format: {extension}")
+    _apply_channel_types(raw, path)
 
     annotations = raw.annotations.copy() if len(raw.annotations) else None
     if state.annotation_path or label_path:
         annotation_path = state.resolve_input_path(label_path, "annotation")
         if not annotation_path.exists():
             raise FileNotFoundError(annotation_path)
-        annotations = mne.read_annotations(annotation_path)
+        annotations = _read_annotations(annotation_path)
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Limited .* annotation.*")
             raw.set_annotations(annotations)
@@ -107,6 +188,10 @@ def eeg_file_loader(state: SharedState, file_path: str = "", label_path: str = "
         "sampling_rate": float(raw.info["sfreq"]),
         "duration_seconds": float(raw.times[-1]) if raw.n_times else 0.0,
         "channels": list(raw.ch_names),
+        "channel_types": dict(zip(raw.ch_names, raw.get_channel_types())),
+        "eeg_channels": [
+            raw.ch_names[index] for index in mne.pick_types(raw.info, eeg=True, exclude=[])
+        ],
         "annotation_count": len(annotations) if annotations is not None else 0,
     }
     return {**state.metadata, "notice": RESEARCH_NOTICE}
@@ -124,7 +209,7 @@ def eeg_preprocessor(
     resampling_rate: int | None = None,
     bandpass_range: list[float] | None = None,
     notch_freq: float | None = None,
-    reference: str | None = None,
+    reference: Literal["average"] | None = None,
     channels_to_include: list[str] | None = None,
     apply_ica: bool = False,
     ica_components: int | None = None,
@@ -197,11 +282,55 @@ def eeg_preprocessor(
 
 
 @registry.register(
-    "EEGPloter",
-    "Create raw, average, PSD, or channel-correlation plots and save them as PNG artifacts.",
+    "EEGSaver",
+    "Save the current working EEG as a NumPy array artifact, optionally split into fixed-duration slices.",
     ALL_AGENTS,
 )
-def eeg_ploter(state: SharedState, plot_type: str = "raw") -> dict[str, Any]:
+def eeg_saver(
+    state: SharedState,
+    save_path_file: str = "processed_eeg.npy",
+    slice_duration: float | None = None,
+) -> dict[str, Any]:
+    raw = _require_raw(state)
+    requested = Path(save_path_file)
+    if requested.is_absolute() or ".." in requested.parts:
+        raise PermissionError("EEGSaver destinations must be simple filenames inside the run directory")
+    filename = requested.name
+    if not filename.lower().endswith(".npy"):
+        filename += ".npy"
+    output = state.run_dir / filename
+    data = raw.get_data()
+    shape: list[int]
+    if slice_duration is not None:
+        seconds = float(slice_duration)
+        samples = int(round(seconds * float(raw.info["sfreq"])))
+        if samples <= 0:
+            raise ValueError("slice_duration must be positive")
+        count = data.shape[1] // samples
+        if count == 0:
+            raise ValueError("slice_duration is longer than the recording")
+        data = data[:, : count * samples].reshape(data.shape[0], count, samples).transpose(1, 0, 2)
+    np.save(output, data.astype(np.float32, copy=False), allow_pickle=False)
+    shape = list(data.shape)
+    return {
+        "artifact": state.add_artifact(output),
+        "shape": shape,
+        "dtype": "float32",
+        "sampling_rate": float(raw.info["sfreq"]),
+        "channels": list(raw.ch_names),
+        "slice_duration": slice_duration,
+    }
+
+
+@registry.register(
+    "EEGPloter",
+    "Create a plot and save it as PNG. plot_type must be raw, average, psd, or connectivity.",
+    ALL_AGENTS,
+)
+def eeg_ploter(
+    state: SharedState,
+    plot_type: Literal["raw", "average", "psd", "connectivity"] = "raw",
+) -> dict[str, Any]:
     raw = _require_raw(state)
     mode = plot_type.lower().strip()
     if mode not in {"raw", "average", "psd", "connectivity"}:
@@ -276,16 +405,22 @@ def _nonlinear_features(data: np.ndarray, names: list[str], nonlinear_type: str,
 
 @registry.register(
     "EEGFeatureAnalysis",
-    "Extract time, frequency, nonlinear, or connectivity EEG features with per-channel values.",
+    "Extract per-channel EEG features. feature_type must be time_domain, freq_domain, nonlinear, connectivity, or all; nonlinear_type must be apen, sampen, hfd, lzc, or all.",
     ALL_AGENTS,
 )
 def eeg_feature_analysis(
-    state: SharedState, feature_type: str = "all", nonlinear_type: str = "all"
+    state: SharedState,
+    feature_type: Literal[
+        "time_domain", "freq_domain", "nonlinear", "connectivity", "all"
+    ] = "all",
+    nonlinear_type: Literal["apen", "sampen", "hfd", "lzc", "all"] = "all",
 ) -> dict[str, Any]:
     raw = _require_raw(state)
     kind = feature_type.lower().strip()
     if kind not in {"time_domain", "freq_domain", "nonlinear", "connectivity", "all"}:
-        raise ValueError("Unsupported feature_type")
+        raise ValueError(
+            "feature_type must be one of: time_domain, freq_domain, nonlinear, connectivity, all"
+        )
     maximum = int(state.config["tools"]["feature_max_samples"])
     data, names, sfreq, sampled = eeg_data(raw, max_samples=maximum)
     result: dict[str, Any] = {
@@ -321,10 +456,23 @@ def eeg_feature_analysis(
         analytic = sp_signal.hilbert(limited, axis=-1)
         phase = np.angle(analytic)
         plv = np.abs(np.mean(np.exp(1j * (phase[:, None, :] - phase[None, :, :])), axis=-1))
+        coherence = np.eye(len(limited), dtype=float)
+        for left in range(len(limited)):
+            for right in range(left + 1, len(limited)):
+                frequencies, values = sp_signal.coherence(
+                    limited[left],
+                    limited[right],
+                    fs=sfreq,
+                    nperseg=min(len(limited[left]), max(128, int(sfreq * 4))),
+                )
+                mask = (frequencies >= 0.5) & (frequencies <= min(45.0, sfreq / 2))
+                score = float(np.mean(values[mask])) if np.any(mask) else float(np.mean(values))
+                coherence[left, right] = coherence[right, left] = score
         result["connectivity"] = {
             "channels": limited_names,
             "pearson": corr.tolist(),
             "phase_locking_value": plv.tolist(),
+            "magnitude_squared_coherence": coherence.tolist(),
         }
     state.features[kind] = sanitize(result)
     return result
@@ -379,7 +527,20 @@ def eeg_quality_assessor(
     }
 
 
-STAGE_MAP = {"W": "W", "1": "N1", "2": "N2", "3": "N3", "4": "N3", "R": "R"}
+STAGE_MAP = {
+    "W": "W",
+    "WAKE": "W",
+    "0": "W",
+    "1": "N1",
+    "N1": "N1",
+    "2": "N2",
+    "N2": "N2",
+    "3": "N3",
+    "N3": "N3",
+    "4": "N3",
+    "N4": "N3",
+    "R": "R",
+}
 STAGE_NAMES = ["W", "N1", "N2", "N3", "R"]
 
 
@@ -497,6 +658,180 @@ def sleep_hypnograms_ploter(state: SharedState) -> dict[str, Any]:
     return {"artifact": state.add_artifact(path), "epochs": len(values)}
 
 
+def _preferred_picks(raw: Any, tokens: tuple[str, ...], limit: int = 2) -> list[int]:
+    picks = eeg_indices(raw)
+    preferred = [
+        index
+        for index in picks
+        if any(token in normalize_channel(raw.ch_names[index]) for token in tokens)
+    ]
+    return (preferred or picks)[:limit]
+
+
+def _stage_mask(state: SharedState, allowed: set[str], sample_count: int, sfreq: float) -> np.ndarray:
+    mask = np.zeros(sample_count, dtype=bool)
+    if not state.sleep_stages:
+        mask[:] = True
+        return mask
+    for item in state.sleep_stages:
+        if item["stage"] not in allowed:
+            continue
+        start = max(0, int(round(float(item["start"]) * sfreq)))
+        end = min(sample_count, int(round(float(item["end"]) * sfreq)))
+        mask[start:end] = True
+    return mask
+
+
+def _boolean_segments(mask: np.ndarray, sfreq: float) -> list[tuple[int, int, float]]:
+    padded = np.pad(mask.astype(np.int8), (1, 1))
+    changes = np.diff(padded)
+    starts = np.flatnonzero(changes == 1)
+    ends = np.flatnonzero(changes == -1)
+    return [(int(start), int(end), float((end - start) / sfreq)) for start, end in zip(starts, ends)]
+
+
+@registry.register(
+    "SleepSpindleDetector",
+    "Detect 11-16 Hz sleep spindles, prioritizing N2/N3 and reporting event density.",
+    {"SleepAgent"},
+)
+def sleep_spindle_detector(state: SharedState) -> dict[str, Any]:
+    raw = _require_raw(state)
+    sfreq = float(raw.info["sfreq"])
+    low, high = map(float, state.config["tools"].get("spindle_band", [11.0, 16.0]))
+    minimum, maximum = map(float, state.config["tools"].get("spindle_duration_seconds", [0.5, 2.0]))
+    picks = _preferred_picks(raw, ("c3", "c4", "cz", "f3", "f4"), limit=3)
+    allowed = _stage_mask(state, {"N2", "N3"}, raw.n_times, sfreq)
+    eligible_minutes = float(np.sum(allowed) / sfreq / 60.0)
+    sos = sp_signal.butter(4, [low, high], btype="bandpass", fs=sfreq, output="sos")
+    smooth_samples = max(1, int(round(0.2 * sfreq)))
+    kernel = np.ones(smooth_samples, dtype=float) / smooth_samples
+    events: list[dict[str, Any]] = []
+    for pick in picks:
+        data = raw.get_data(picks=[pick])[0]
+        filtered = sp_signal.sosfiltfilt(sos, data)
+        envelope = np.convolve(np.abs(sp_signal.hilbert(filtered)), kernel, mode="same")
+        baseline = envelope[allowed] if np.any(allowed) else envelope
+        median = float(np.median(baseline))
+        mad = float(np.median(np.abs(baseline - median)))
+        threshold = median + 3.0 * 1.4826 * mad
+        detection = (envelope >= threshold) & allowed
+        for start, end, duration in _boolean_segments(detection, sfreq):
+            if minimum <= duration <= maximum:
+                events.append(
+                    {
+                        "channel": raw.ch_names[pick],
+                        "start_seconds": start / sfreq,
+                        "duration_seconds": duration,
+                        "peak_envelope_uv": float(np.max(envelope[start:end]) * 1e6),
+                        "threshold_uv": threshold * 1e6,
+                    }
+                )
+    result = {
+        "count": len(events),
+        "eligible_n2_n3_minutes": eligible_minutes,
+        "density_per_n2_n3_minute": len(events) / max(eligible_minutes, 1e-20),
+        "channels": [raw.ch_names[index] for index in picks],
+        "events": events[:1000],
+        "algorithm": (
+            f"{low:g}-{high:g} Hz Hilbert envelope, robust median + 3 MAD threshold, "
+            f"{minimum:g}-{maximum:g} s duration, N2/N3 when staging is available"
+        ),
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["sleep_spindles"] = sanitize(result)
+    return result
+
+
+@registry.register(
+    "SleepKComplexDetector",
+    "Detect high-amplitude biphasic K-complex candidates, primarily during N2 sleep.",
+    {"SleepAgent"},
+)
+def sleep_k_complex_detector(state: SharedState, plot_k_complex: bool = False) -> dict[str, Any]:
+    raw = _require_raw(state)
+    sfreq = float(raw.info["sfreq"])
+    picks = _preferred_picks(raw, ("c3", "c4", "cz", "f3", "f4"), limit=3)
+    allowed = _stage_mask(state, {"N2"}, raw.n_times, sfreq)
+    low, high = map(float, state.config["tools"].get("k_complex_band", [0.3, 4.0]))
+    negative_threshold = float(
+        state.config["tools"].get("k_complex_negative_threshold_uv", 75.0)
+    ) * 1e-6
+    peak_to_peak_threshold = float(
+        state.config["tools"].get("k_complex_peak_to_peak_uv", 100.0)
+    ) * 1e-6
+    sos = sp_signal.butter(4, [low, high], btype="bandpass", fs=sfreq, output="sos")
+    events: list[dict[str, Any]] = []
+    examples: list[tuple[str, np.ndarray, float]] = []
+    for pick in picks:
+        filtered = sp_signal.sosfiltfilt(sos, raw.get_data(picks=[pick])[0])
+        troughs, properties = sp_signal.find_peaks(
+            -filtered,
+            height=negative_threshold,
+            distance=max(1, int(0.8 * sfreq)),
+        )
+        for trough, negative_height in zip(troughs, properties["peak_heights"]):
+            if not allowed[trough]:
+                continue
+            right = min(len(filtered), trough + int(1.5 * sfreq))
+            if right <= trough + 1:
+                continue
+            positive_offset = int(np.argmax(filtered[trough:right]))
+            positive = trough + positive_offset
+            peak_to_peak = float(filtered[positive] - filtered[trough])
+            delay = (positive - trough) / sfreq
+            if peak_to_peak < peak_to_peak_threshold or not 0.1 <= delay <= 1.5:
+                continue
+            events.append(
+                {
+                    "channel": raw.ch_names[pick],
+                    "time_seconds": trough / sfreq,
+                    "negative_peak_uv": -float(negative_height) * 1e6,
+                    "peak_to_peak_uv": peak_to_peak * 1e6,
+                    "rebound_delay_seconds": delay,
+                }
+            )
+            if plot_k_complex and len(examples) < 6:
+                start = max(0, trough - int(sfreq))
+                end = min(len(filtered), trough + int(2 * sfreq))
+                examples.append((raw.ch_names[pick], filtered[start:end] * 1e6, (trough - start) / sfreq))
+    artifact = None
+    if plot_k_complex:
+        path = _artifact_path(state, "sleep_k_complex")
+        fig, axes = plt.subplots(max(1, len(examples)), 1, figsize=(9, 2.2 * max(1, len(examples))), squeeze=False)
+        if not examples:
+            axes[0, 0].text(0.5, 0.5, "No K-complex candidates detected", ha="center", va="center")
+            axes[0, 0].set_axis_off()
+        for axis, (channel, waveform, event_time) in zip(axes[:, 0], examples):
+            times = np.arange(len(waveform)) / sfreq - event_time
+            axis.plot(times, waveform, linewidth=0.8)
+            axis.axvline(0, color="red", linestyle="--", linewidth=0.7)
+            axis.set_title(channel)
+            axis.set_ylabel("µV")
+        axes[-1, 0].set_xlabel("Time from negative peak (s)")
+        fig.tight_layout()
+        fig.savefig(path, dpi=160)
+        plt.close(fig)
+        artifact = state.add_artifact(path)
+    n2_minutes = float(np.sum(allowed) / sfreq / 60.0)
+    result = {
+        "count": len(events),
+        "n2_minutes": n2_minutes,
+        "density_per_n2_minute": len(events) / max(n2_minutes, 1e-20),
+        "channels": [raw.ch_names[index] for index in picks],
+        "events": events[:1000],
+        "artifact": artifact,
+        "algorithm": (
+            f"N2-preferred {low:g}-{high:g} Hz biphasic wave; negative peak >= "
+            f"{negative_threshold * 1e6:.0f} µV and peak-to-peak >= "
+            f"{peak_to_peak_threshold * 1e6:.0f} µV"
+        ),
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["sleep_k_complexes"] = sanitize(result)
+    return result
+
+
 @registry.register(
     "SleepSlowWaveDetector",
     "Detect 0.5-2 Hz N3 slow waves with at least 75 µV peak-to-peak amplitude.",
@@ -554,6 +889,209 @@ def sleep_slow_wave_detector(state: SharedState) -> dict[str, Any]:
         "notice": RESEARCH_NOTICE,
     }
     state.results["slow_waves"] = sanitize(result)
+    return result
+
+
+@registry.register(
+    "SleepArousalDetector",
+    "Detect 3-15 second cortical arousal candidates from abrupt 8-30 Hz power increases during sleep.",
+    {"SleepAgent"},
+)
+def sleep_arousal_detector(state: SharedState) -> dict[str, Any]:
+    raw = _require_raw(state)
+    if not state.sleep_stages:
+        raise RuntimeError("SleepStager must run before SleepArousalDetector")
+    sfreq = float(raw.info["sfreq"])
+    picks = _preferred_picks(raw, ("c3", "c4", "cz", "f3", "f4"), limit=3)
+    low, high = map(float, state.config["tools"].get("arousal_band", [8.0, 30.0]))
+    sos = sp_signal.butter(4, [low, high], btype="bandpass", fs=sfreq, output="sos")
+    window_samples = max(1, int(round(sfreq)))
+    full_windows = raw.n_times // window_samples
+    if full_windows < 3:
+        raise ValueError("At least three seconds are required for arousal detection")
+    powers = []
+    for pick in picks:
+        data = raw.get_data(picks=[pick], stop=full_windows * window_samples)[0]
+        filtered = sp_signal.sosfiltfilt(sos, data)
+        powers.append(np.mean(filtered.reshape(full_windows, window_samples) ** 2, axis=1))
+    power = np.median(np.stack(powers), axis=0)
+    allowed_samples = _stage_mask(
+        state, {"N1", "N2", "N3", "R"}, full_windows * window_samples, sfreq
+    )
+    allowed = allowed_samples.reshape(full_windows, window_samples).any(axis=1)
+    baseline = power[allowed] if np.any(allowed) else power
+    median = float(np.median(baseline))
+    mad = float(np.median(np.abs(baseline - median)))
+    threshold = median + 3.0 * 1.4826 * mad
+    candidates = (power >= threshold) & allowed
+    events = []
+    for start, end, duration in _boolean_segments(candidates, 1.0):
+        if 3.0 <= duration <= 15.0:
+            events.append(
+                {
+                    "start_seconds": float(start),
+                    "duration_seconds": duration,
+                    "peak_power_ratio": float(np.max(power[start:end]) / max(median, 1e-30)),
+                }
+            )
+    sleep_minutes = float(np.sum(allowed) / 60.0)
+    result = {
+        "count": len(events),
+        "sleep_minutes": sleep_minutes,
+        "index_per_sleep_hour": len(events) / max(sleep_minutes / 60.0, 1e-20),
+        "channels": [raw.ch_names[index] for index in picks],
+        "events": events[:1000],
+        "algorithm": (
+            f"1 s median {low:g}-{high:g} Hz power, robust median + 3 MAD threshold, "
+            "contiguous duration 3-15 s during scored sleep"
+        ),
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["sleep_arousals"] = sanitize(result)
+    return result
+
+
+@registry.register(
+    "SleepSpectrogramPloter",
+    "Create a whole-night 0.5-30 Hz hypnospectrogram artifact from a representative EEG channel.",
+    {"SleepAgent"},
+)
+def sleep_spectrogram_ploter(state: SharedState) -> dict[str, Any]:
+    raw = _require_raw(state)
+    sfreq = float(raw.info["sfreq"])
+    pick = _preferred_picks(raw, ("c3", "c4", "cz", "f3", "f4"), limit=1)[0]
+    data = raw.get_data(picks=[pick])[0]
+    segment = min(len(data), max(128, int(round(30.0 * sfreq))))
+    overlap = min(segment - 1, int(round(15.0 * sfreq)))
+    frequencies, times, spectrum = sp_signal.spectrogram(
+        data,
+        fs=sfreq,
+        window="hann",
+        nperseg=segment,
+        noverlap=overlap,
+        scaling="density",
+        mode="psd",
+    )
+    mask = (frequencies >= 0.5) & (frequencies <= min(30.0, sfreq / 2))
+    shown = 10.0 * np.log10(spectrum[mask] + 1e-30)
+    lower, upper = np.nanpercentile(shown, [5, 95])
+    path = _artifact_path(state, "sleep_spectrogram")
+    fig, ax = plt.subplots(figsize=(12, 5), constrained_layout=True)
+    image = ax.pcolormesh(
+        times / 3600.0,
+        frequencies[mask],
+        shown,
+        shading="auto",
+        cmap="magma",
+        vmin=lower,
+        vmax=upper,
+    )
+    ax.set_xlabel("Time (hours)")
+    ax.set_ylabel("Frequency (Hz)")
+    ax.set_title(f"Whole-night hypnospectrogram: {raw.ch_names[pick]}")
+    fig.colorbar(image, ax=ax, label="PSD (dB V²/Hz)")
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
+    return {
+        "artifact": state.add_artifact(path),
+        "channel": raw.ch_names[pick],
+        "frequency_range_hz": [0.5, min(30.0, sfreq / 2)],
+        "time_bins": len(times),
+        "frequency_bins": int(np.sum(mask)),
+    }
+
+
+def _sleep_duration_summary(stages: list[dict[str, Any]]) -> dict[str, float]:
+    durations = {name: 0.0 for name in STAGE_NAMES}
+    for item in stages:
+        durations[item["stage"]] += float(item["end"] - item["start"])
+    total = sum(durations.values())
+    sleep = total - durations["W"]
+    first_sleep = next((index for index, item in enumerate(stages) if item["stage"] != "W"), None)
+    last_sleep = next(
+        (index for index in range(len(stages) - 1, -1, -1) if stages[index]["stage"] != "W"),
+        None,
+    )
+    onset = 0.0 if first_sleep is None else stages[first_sleep]["start"] - stages[0]["start"]
+    waso = 0.0
+    if first_sleep is not None and last_sleep is not None:
+        waso = sum(
+            item["end"] - item["start"]
+            for item in stages[first_sleep : last_sleep + 1]
+            if item["stage"] == "W"
+        )
+    rem_onset = next(
+        (
+            item["start"] - stages[0]["start"]
+            for item in stages
+            if item["stage"] == "R"
+        ),
+        float("nan"),
+    )
+    return {
+        "recording_seconds": total,
+        "sleep_seconds": sleep,
+        "sleep_efficiency_percent": 100.0 * sleep / max(total, 1e-20),
+        "sleep_onset_minutes": onset / 60.0,
+        "waso_minutes": waso / 60.0,
+        "n3_percent_of_sleep": 100.0 * durations["N3"] / max(sleep, 1e-20),
+        "rem_onset_minutes": rem_onset / 60.0,
+    }
+
+
+@registry.register(
+    "SleepDisorderRiskAssessor",
+    "Synthesize research-only sleep risk flags; requires SleepStager plus spindle, K-complex, and arousal detector results.",
+    {"SleepAgent"},
+)
+def sleep_disorder_risk_assessor(state: SharedState) -> dict[str, Any]:
+    if not state.sleep_stages:
+        raise RuntimeError("SleepStager must run before SleepDisorderRiskAssessor")
+    required = ["SleepSpindleDetector", "SleepKComplexDetector", "SleepArousalDetector"]
+    missing = [name for name in required if name not in state.results]
+    if missing:
+        raise RuntimeError(f"SleepDisorderRiskAssessor requires precursor results: {missing}")
+    metrics = _sleep_duration_summary(state.sleep_stages)
+    spindles = state.results["SleepSpindleDetector"]
+    k_complexes = state.results["SleepKComplexDetector"]
+    arousals = state.results["SleepArousalDetector"]
+    insomnia_points = int(metrics["sleep_onset_minutes"] > 30) + int(metrics["waso_minutes"] > 30)
+    insomnia_points += int(metrics["sleep_efficiency_percent"] < 85)
+    apnea_points = int(float(arousals["index_per_sleep_hour"]) >= 10)
+    narcolepsy_points = int(
+        math.isfinite(metrics["rem_onset_minutes"]) and metrics["rem_onset_minutes"] < 15
+    )
+    deep_deficit_points = int(metrics["n3_percent_of_sleep"] < 10)
+    neuro_points = int(float(spindles["density_per_n2_n3_minute"]) < 0.5)
+    neuro_points += int(float(k_complexes["density_per_n2_minute"]) < 0.1)
+
+    def category(points: int, high_at: int = 2) -> str:
+        return "High" if points >= high_at else "Moderate" if points == 1 else "Low"
+
+    result = {
+        "risks": {
+            "insomnia": category(insomnia_points),
+            "apnea_eeg_proxy": category(apnea_points, high_at=2),
+            "narcolepsy_proxy": category(narcolepsy_points, high_at=2),
+            "deep_sleep_deficit": category(deep_deficit_points, high_at=2),
+            "neurodegeneration_proxy": category(neuro_points),
+        },
+        "evidence": {
+            **metrics,
+            "spindle_density_per_n2_n3_minute": spindles["density_per_n2_n3_minute"],
+            "k_complex_density_per_n2_minute": k_complexes["density_per_n2_minute"],
+            "arousal_index_per_sleep_hour": arousals["index_per_sleep_hour"],
+        },
+        "rules": {
+            "insomnia": "SOL >30 min, WASO >30 min, or SE <85%",
+            "apnea_eeg_proxy": "arousal index >=10/h; airflow and SpO2 are required for apnea diagnosis",
+            "narcolepsy_proxy": "REM onset <15 min; clinical MSLT is required",
+            "deep_sleep_deficit": "N3 <10% of total sleep time",
+            "neurodegeneration_proxy": "low spindle and/or K-complex density; non-specific EEG proxy",
+        },
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["sleep_disorder_risk"] = sanitize(result)
     return result
 
 
@@ -640,6 +1178,117 @@ def _trend(values: np.ndarray) -> tuple[float, str]:
     return change, "elevated" if change >= 0.2 else "decreased" if change <= -0.2 else "stable"
 
 
+def _resolve_named_channel(raw: Any, requested: str) -> str:
+    target = normalize_channel(requested)
+    exact = [name for name in raw.ch_names if normalize_channel(name) == target]
+    if exact:
+        return exact[0]
+    partial = [
+        name
+        for name in raw.ch_names
+        if normalize_channel(name).startswith(target) or target in normalize_channel(name)
+    ]
+    channel_types = dict(zip(raw.ch_names, raw.get_channel_types()))
+    eeg_partial = [name for name in partial if channel_types.get(name) == "eeg"]
+    if len(eeg_partial) == 1:
+        return eeg_partial[0]
+    if len(partial) == 1:
+        return partial[0]
+    raise ValueError(f"Unable to resolve a unique EEG channel for {requested!r}: {partial}")
+
+
+@registry.register(
+    "EmotionFAAAnalyzer",
+    "Calculate frontal alpha asymmetry from specified left and right frontal EEG channels.",
+    {"EmotionAgent"},
+)
+def emotion_faa_analyzer(state: SharedState, left_ch: str, right_ch: str) -> dict[str, Any]:
+    raw = _require_raw(state)
+    left = _resolve_named_channel(raw, left_ch)
+    right = _resolve_named_channel(raw, right_ch)
+    data = raw.get_data(picks=[left, right])
+    sfreq = float(raw.info["sfreq"])
+    features = spectral_features(data, sfreq)
+    left_alpha, right_alpha = map(float, features["absolute"]["alpha"])
+    faa = math.log(right_alpha + 1e-30) - math.log(left_alpha + 1e-30)
+    threshold = float(state.config["tools"].get("faa_neutral_threshold", 0.05))
+    if faa > threshold:
+        interpretation = "left-dominant cortical activation / approach-valence proxy"
+    elif faa < -threshold:
+        interpretation = "right-dominant cortical activation / withdrawal-valence proxy"
+    else:
+        interpretation = "approximately symmetric frontal alpha activity"
+    result = {
+        "left_channel": left,
+        "right_channel": right,
+        "left_alpha_power": left_alpha,
+        "right_alpha_power": right_alpha,
+        "frontal_alpha_asymmetry": faa,
+        "neutral_threshold": threshold,
+        "interpretation": interpretation,
+        "algorithm": "FAA = ln(right alpha power) - ln(left alpha power), alpha=8-13 Hz",
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["emotion_faa"] = sanitize(result)
+    return result
+
+
+@registry.register(
+    "EmotionBiomarkerExtractor",
+    "Extract BAR, TBR, TAR, and alpha peak frequency biomarkers from EEG channels.",
+    {"EmotionAgent"},
+)
+def emotion_biomarker_extractor(state: SharedState) -> dict[str, Any]:
+    raw = _require_raw(state)
+    data, names, sfreq, sampled = eeg_data(
+        raw, max_samples=int(state.config["tools"]["feature_max_samples"])
+    )
+    features = spectral_features(data, sfreq)
+    alpha = features["absolute"]["alpha"]
+    beta = features["absolute"]["beta"]
+    theta = features["absolute"]["theta"]
+    bar_by_channel = beta / (alpha + 1e-30)
+    tbr_by_channel = theta / (beta + 1e-30)
+    tar_by_channel = theta / (alpha + 1e-30)
+    frequencies, psd = welch_psd(data, sfreq)
+    alpha_mask = (frequencies >= BANDS["alpha"][0]) & (frequencies < BANDS["alpha"][1])
+    if not np.any(alpha_mask):
+        raise ValueError("Sampling rate does not support alpha peak frequency estimation")
+    alpha_frequencies = frequencies[alpha_mask]
+    apf = alpha_frequencies[np.argmax(psd[:, alpha_mask], axis=1)]
+    bar = float(np.median(bar_by_channel))
+    tbr = float(np.median(tbr_by_channel))
+    tar = float(np.median(tar_by_channel))
+    peak = float(np.median(apf))
+    result = {
+        "beta_alpha_ratio": bar,
+        "theta_beta_ratio": tbr,
+        "theta_alpha_ratio": tar,
+        "alpha_peak_frequency_hz": peak,
+        "per_channel": {
+            name: {
+                "beta_alpha_ratio": float(bar_by_channel[index]),
+                "theta_beta_ratio": float(tbr_by_channel[index]),
+                "theta_alpha_ratio": float(tar_by_channel[index]),
+                "alpha_peak_frequency_hz": float(apf[index]),
+            }
+            for index, name in enumerate(names)
+        },
+        "interpretation": {
+            "stress_arousal": "elevated proxy" if bar >= 1.0 else "not elevated by BAR proxy",
+            "attention_control": "reduced proxy" if tbr >= 2.0 else "not reduced by TBR proxy",
+            "drowsiness_fatigue": "elevated proxy" if tar >= 2.0 else "not elevated by TAR proxy",
+            "processing_speed": "lower alpha-peak proxy" if peak < 9.0 else "typical alpha-peak proxy",
+        },
+        "thresholds": {"BAR": 1.0, "TBR": 2.0, "TAR": 2.0, "APF_hz": 9.0},
+        "sampled_for_efficiency": sampled,
+        "algorithm": "median whole-recording Welch band-power ratios and per-channel 8-13 Hz peak",
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["emotion_biomarkers"] = sanitize(result)
+    return result
+
+
 @registry.register(
     "MentalWorkloadCalculator",
     "Estimate fatigue and workload from windowed Theta/Alpha and Theta/Beta ratios and their trends.",
@@ -705,4 +1354,71 @@ def emotion_stability_analyzer(state: SharedState) -> dict[str, Any]:
         "notice": RESEARCH_NOTICE,
     }
     state.results["emotion_stability"] = sanitize(result)
+    return result
+
+
+@registry.register(
+    "MentalHealthRiskAssessor",
+    "Synthesize Low/Moderate/High depression, anxiety, and burnout proxies; requires at least two emotion/workload precursor tools.",
+    {"EmotionAgent"},
+)
+def mental_health_risk_assessor(state: SharedState) -> dict[str, Any]:
+    precursor_names = [
+        "EmotionFAAAnalyzer",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer",
+        "MentalWorkloadCalculator",
+    ]
+    available = [name for name in precursor_names if name in state.results]
+    if len(available) < 2:
+        raise RuntimeError(
+            "MentalHealthRiskAssessor requires at least two precursor emotion/workload tools"
+        )
+    faa = state.results.get("EmotionFAAAnalyzer", {})
+    biomarkers = state.results.get("EmotionBiomarkerExtractor", {})
+    stability = state.results.get("EmotionStabilityAnalyzer", {})
+    workload = state.results.get("MentalWorkloadCalculator", {})
+    depression_points = 0
+    anxiety_points = 0
+    burnout_points = 0
+    if faa:
+        depression_points += int(float(faa["frontal_alpha_asymmetry"]) < -0.05)
+    if biomarkers:
+        depression_points += int(float(biomarkers["alpha_peak_frequency_hz"]) < 9.0)
+        anxiety_points += int(float(biomarkers["beta_alpha_ratio"]) >= 1.0)
+        burnout_points += int(float(biomarkers["theta_alpha_ratio"]) >= 2.0)
+    if stability:
+        category_value = str(stability["category"])
+        anxiety_points += int(category_value != "stable")
+        burnout_points += int(category_value == "highly_variable")
+        depression_points += int(category_value == "highly_variable")
+    if workload:
+        anxiety_points += int(str(workload["workload_trend"]) == "elevated")
+        burnout_points += int(str(workload["fatigue_trend"]) == "elevated")
+        burnout_points += int(str(workload["workload_trend"]) == "elevated")
+
+    def risk(points: int) -> str:
+        return "High" if points >= 3 else "Moderate" if points >= 1 else "Low"
+
+    result = {
+        "risks": {
+            "depression": risk(depression_points),
+            "anxiety": risk(anxiety_points),
+            "burnout": risk(burnout_points),
+        },
+        "point_scores": {
+            "depression": depression_points,
+            "anxiety": anxiety_points,
+            "burnout": burnout_points,
+        },
+        "precursor_tools": available,
+        "rules": {
+            "depression": "withdrawal FAA, APF <9 Hz, and/or highly variable stability proxy",
+            "anxiety": "BAR >=1, unstable regulation, and/or elevated workload trend",
+            "burnout": "TAR >=2, fatigue/workload accumulation, and/or highly variable stability",
+            "categories": "Low=0 points, Moderate=1-2, High>=3",
+        },
+        "notice": RESEARCH_NOTICE,
+    }
+    state.results["mental_health_risk"] = sanitize(result)
     return result

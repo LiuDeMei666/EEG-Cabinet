@@ -1,0 +1,61 @@
+[
+  {
+    "id": "L1_001",
+    "difficulty": "L1",
+    "query": "Load the file_name EEG file.",
+    "input_file": ["file_name"],
+    "ground_truth": {
+      "routing": [["SleepAgent", "EmotionAgent"]],
+      "must_have_tools": ["EEGFileLoader"]
+    },
+    "expected_tool_order": ["EEGFileLoader"]
+  },
+  {
+    "id": "L2_001",
+    "difficulty": "L2",
+    "query": "Load file_name, check data quality first, perform 0.5-40 Hz bandpass filtering, then extract time-domain features, and finally plot the PSD.",
+    "input_file": ["file_name"],
+    "ground_truth": {
+      "routing": [["SleepAgent", "EmotionAgent"]],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis",
+        "EEGPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis",
+      "EEGPloter"
+    ]
+  },
+  {
+    "id": "L3_001",
+    "difficulty": "L3",
+    "query": "Load file_name: visualize the PSD distribution in the alpha band, analyze emotional-stability complexity, and examine the sleep architecture report to assess ease of falling asleep.",
+    "input_file": ["file_name"],
+    "ground_truth": {
+      "routing": [["SleepAgent"], ["EmotionAgent"]],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter",
+        "EmotionStabilityAnalyzer",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter",
+      "EmotionStabilityAnalyzer",
+      "SleepStager",
+      "SleepReportGenerator"
+    ]
+  }
+]

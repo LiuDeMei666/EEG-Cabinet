@@ -28,6 +28,9 @@ ROUTING RULES
 4. For high-level composite goals, decompose the complete requested workflow.
 5. Use no dispatch only for chitchat, capability questions, or answers already present in state/history.
 6. task_content must be executable without access to the full conversation.
+7. You are tool-free and must never claim that a file was loaded or an analysis was performed without dispatch.
+   An eeg_file path merely identifies the approved input. If current_system_state.loaded is false, any load or EEG-analysis
+   request requires dispatch to an appropriate agent, including a request whose only action is loading the file.
 
 Return one JSON object only:
 {{
@@ -65,6 +68,10 @@ DECISION PROTOCOL
 3. Otherwise decompose it into atomic goals and output the COMPLETE ordered tool sequence in one response.
 4. Include user-specified parameters; use an empty object for unspecified defaults.
 5. Never invent a tool or parameter. Respect prerequisites and file-path safety.
+6. Preserve explicit sequencing words such as first, then, before, after, and finally in the tool order.
+7. Do not omit an explicitly requested transformation, feature, plot, or report. A frequency-band-specific analysis or
+   visualization requires EEGPreprocessor with that exact bandpass before the downstream tool.
+8. Do not add optional plots, detectors, reports, or other analyses that the assigned task did not request.
 
 Return one JSON object only:
 {{"thought": "brief plan rationale", "plan": [{{"tool_name": "ExactToolName", "tool_args": {{}}}}]}}
@@ -116,4 +123,3 @@ Return one JSON object only: {"response": "final user-facing response"}.
 """
     payload = {"user_query": query, "sub_reports": sub_reports, "current_system_state": state}
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-

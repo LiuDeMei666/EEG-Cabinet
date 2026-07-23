@@ -1,0 +1,41 @@
+{
+  "model": "DeepSeek-v3.2",
+  "provenance": "BrainAgent paper Table 1; paper-reported reference only",
+  "reproduced_by_this_project": false,
+  "levels": {
+    "L1": {
+      "TCR_mean": 0.94,
+      "TCR_std": 0.01,
+      "R-ACC_mean": 0.99,
+      "R-ACC_std": 0.01,
+      "TCE_mean": 0.94,
+      "TCE_std": 0.02,
+      "Latency_min": 1.81
+    },
+    "L2": {
+      "TCR_mean": 0.84,
+      "TCR_std": 0.02,
+      "R-ACC_mean": 0.87,
+      "R-ACC_std": 0.03,
+      "TCE_mean": 0.95,
+      "TCE_std": 0.01,
+      "Latency_min": 2.53
+    },
+    "L3": {
+      "TCR_mean": 0.79,
+      "TCR_std": 0.01,
+      "R-ACC_mean": 0.91,
+      "R-ACC_std": 0.02,
+      "TCE_mean": 0.85,
+      "TCE_std": 0.02,
+      "Latency_min": 4.06
+    },
+    "Overall": {
+      "TCR_mean": 0.86
+    }
+  },
+  "limitations": [
+    "The authors did not release the complete 60-task JSON or implementation.",
+    "This project's task suite is paper-constrained reconstruction, so direct equality is not claimed."
+  ]
+}

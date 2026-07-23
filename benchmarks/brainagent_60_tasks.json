@@ -1,0 +1,1724 @@
+[
+  {
+    "id": "L1_001",
+    "difficulty": "L1",
+    "query": "Load the file_name EEG file.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader"
+    ]
+  },
+  {
+    "id": "L1_002",
+    "difficulty": "L1",
+    "query": "Load the file_name file, extract the first 30 seconds of EEG signals, and visualize the raw waveforms.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter"
+    ]
+  },
+  {
+    "id": "L1_003",
+    "difficulty": "L1",
+    "query": "Load file_name and check its EEG data quality.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor"
+    ]
+  },
+  {
+    "id": "L1_004",
+    "difficulty": "L1",
+    "query": "Load file_name and apply a 0.5-40 Hz bandpass filter.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor"
+    ]
+  },
+  {
+    "id": "L1_005",
+    "difficulty": "L1",
+    "query": "Load file_name and extract frequency-domain EEG features.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGFeatureAnalysis"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGFeatureAnalysis"
+    ]
+  },
+  {
+    "id": "L1_006",
+    "difficulty": "L1",
+    "query": "Load file_name and compute all nonlinear EEG complexity features.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGFeatureAnalysis"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGFeatureAnalysis"
+    ]
+  },
+  {
+    "id": "L1_007",
+    "difficulty": "L1",
+    "query": "Load file_name and plot the EEG channel connectivity matrix.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPloter"
+    ]
+  },
+  {
+    "id": "L1_008",
+    "difficulty": "L1",
+    "query": "Load file_name and save the current EEG to processed_eeg.npy.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGSaver"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGSaver"
+    ]
+  },
+  {
+    "id": "L1_009",
+    "difficulty": "L1",
+    "query": "Load file_name and perform sleep staging.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager"
+    ]
+  },
+  {
+    "id": "L1_010",
+    "difficulty": "L1",
+    "query": "Load file_name, perform sleep staging, and visualize the hypnogram.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepHypnogramsPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepHypnogramsPloter"
+    ]
+  },
+  {
+    "id": "L1_011",
+    "difficulty": "L1",
+    "query": "Load file_name and detect sleep spindles.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepSpindleDetector"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepSpindleDetector"
+    ]
+  },
+  {
+    "id": "L1_012",
+    "difficulty": "L1",
+    "query": "Load file_name and detect K-complexes without plotting them.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepKComplexDetector"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepKComplexDetector"
+    ]
+  },
+  {
+    "id": "L1_013",
+    "difficulty": "L1",
+    "query": "Load file_name, stage sleep, and detect N3 slow waves.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSlowWaveDetector"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSlowWaveDetector"
+    ]
+  },
+  {
+    "id": "L1_014",
+    "difficulty": "L1",
+    "query": "Load file_name and visualize a whole-night sleep spectrogram.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepSpectrogramPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepSpectrogramPloter"
+    ]
+  },
+  {
+    "id": "L1_015",
+    "difficulty": "L1",
+    "query": "Load file_name, stage sleep, and generate a sleep architecture report.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L1_016",
+    "difficulty": "L1",
+    "query": "Load file_name and calculate frontal alpha asymmetry using F3-A2 as the left channel and F4-A1 as the right channel.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionFAAAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionFAAAnalyzer"
+    ],
+    "query_by_dataset": {
+      "HMC": "Load file_name and calculate the hemispheric alpha-asymmetry proxy using C3-M2 as the left channel and C4-M1 as the right channel."
+    }
+  },
+  {
+    "id": "L1_017",
+    "difficulty": "L1",
+    "query": "Load file_name and extract BAR, TBR, TAR, and alpha peak frequency emotion biomarkers.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionBiomarkerExtractor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionBiomarkerExtractor"
+    ]
+  },
+  {
+    "id": "L1_018",
+    "difficulty": "L1",
+    "query": "Load file_name and analyze emotional stability.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionStabilityAnalyzer"
+    ]
+  },
+  {
+    "id": "L1_019",
+    "difficulty": "L1",
+    "query": "Load file_name and calculate mental workload and fatigue trends.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "MentalWorkloadCalculator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "MentalWorkloadCalculator"
+    ]
+  },
+  {
+    "id": "L1_020",
+    "difficulty": "L1",
+    "query": "Load file_name, crop the first 60 seconds, and save 30-second slices to first_minute.npy.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGSaver"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGSaver"
+    ]
+  },
+  {
+    "id": "L2_001",
+    "difficulty": "L2",
+    "query": "Load file_name, check data quality first, perform 0.5-40 Hz bandpass filtering, then extract time-domain features, and finally plot the PSD.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis",
+        "EEGPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis",
+      "EEGPloter"
+    ]
+  },
+  {
+    "id": "L2_002",
+    "difficulty": "L2",
+    "query": "Load file_name, perform sleep staging, detect spindles in N2/N3, and generate a sleep summary report.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSpindleDetector",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSpindleDetector",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L2_003",
+    "difficulty": "L2",
+    "query": "Load file_name, stage sleep, detect and plot K-complexes, then generate the sleep report.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepKComplexDetector",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepKComplexDetector",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L2_004",
+    "difficulty": "L2",
+    "query": "Load file_name, stage sleep, detect N3 slow waves, and summarize restorative sleep.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSlowWaveDetector",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSlowWaveDetector",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L2_005",
+    "difficulty": "L2",
+    "query": "Load file_name, stage sleep, detect cortical arousals, and generate a fragmentation report.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepArousalDetector",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepArousalDetector",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L2_006",
+    "difficulty": "L2",
+    "query": "Load file_name, perform sleep staging, and visualize both the hypnogram and whole-night spectrogram.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepHypnogramsPloter",
+        "SleepSpectrogramPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepHypnogramsPloter",
+      "SleepSpectrogramPloter"
+    ]
+  },
+  {
+    "id": "L2_007",
+    "difficulty": "L2",
+    "query": "Load file_name, stage sleep, detect spindles, K-complexes, and arousals, then assess sleep-disorder risks.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSpindleDetector",
+        "SleepKComplexDetector",
+        "SleepArousalDetector",
+        "SleepDisorderRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSpindleDetector",
+      "SleepKComplexDetector",
+      "SleepArousalDetector",
+      "SleepDisorderRiskAssessor"
+    ]
+  },
+  {
+    "id": "L2_008",
+    "difficulty": "L2",
+    "query": "Load file_name, check quality, apply a 0.5-40 Hz filter, stage sleep, and generate the sleep report.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "EEGPreprocessor",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "EEGPreprocessor",
+      "SleepStager",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L2_009",
+    "difficulty": "L2",
+    "query": "Load file_name, select the 110-120 minute segment, and determine its frequency-domain features.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis"
+    ]
+  },
+  {
+    "id": "L2_010",
+    "difficulty": "L2",
+    "query": "Load file_name, apply a 0.5-40 Hz bandpass filter, compute connectivity features, and plot the connectivity matrix.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis",
+        "EEGPloter"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis",
+      "EEGPloter"
+    ]
+  },
+  {
+    "id": "L2_011",
+    "difficulty": "L2",
+    "query": "Load file_name, use the first 90 seconds, resample to 100 Hz, and compute time-domain Hjorth features.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis"
+    ]
+  },
+  {
+    "id": "L2_012",
+    "difficulty": "L2",
+    "query": "Load file_name, apply a 50 Hz notch and 0.5-45 Hz bandpass filter, resample to 100 Hz, then compute frequency features.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGFeatureAnalysis"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGFeatureAnalysis"
+    ]
+  },
+  {
+    "id": "L2_013",
+    "difficulty": "L2",
+    "query": "Load file_name, apply an 8-13 Hz alpha filter, plot the PSD, and save the processed signal as subject_process.npy.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent",
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter",
+        "EEGSaver"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter",
+      "EEGSaver"
+    ]
+  },
+  {
+    "id": "L2_014",
+    "difficulty": "L2",
+    "query": "Load file_name, extract emotion biomarkers, then analyze mental workload and fatigue accumulation.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionBiomarkerExtractor",
+        "MentalWorkloadCalculator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionBiomarkerExtractor",
+      "MentalWorkloadCalculator"
+    ]
+  },
+  {
+    "id": "L2_015",
+    "difficulty": "L2",
+    "query": "Load file_name, calculate alpha asymmetry with F3-A2 and F4-A1, and analyze emotional stability.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionFAAAnalyzer",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionFAAAnalyzer",
+      "EmotionStabilityAnalyzer"
+    ],
+    "query_by_dataset": {
+      "HMC": "Load file_name, calculate hemispheric alpha asymmetry with C3-M2 and C4-M1, and analyze emotional stability."
+    }
+  },
+  {
+    "id": "L2_016",
+    "difficulty": "L2",
+    "query": "Load file_name, extract emotion biomarkers, calculate workload trends, and synthesize mental-health risk proxies.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionBiomarkerExtractor",
+        "MentalWorkloadCalculator",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionBiomarkerExtractor",
+      "MentalWorkloadCalculator",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L2_017",
+    "difficulty": "L2",
+    "query": "Load file_name, calculate alpha asymmetry with F3-A2/F4-A1, extract spectral biomarkers, and assess mental-health risks.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionFAAAnalyzer",
+        "EmotionBiomarkerExtractor",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionFAAAnalyzer",
+      "EmotionBiomarkerExtractor",
+      "MentalHealthRiskAssessor"
+    ],
+    "query_by_dataset": {
+      "HMC": "Load file_name, calculate hemispheric alpha asymmetry with C3-M2/C4-M1, extract spectral biomarkers, and assess mental-health risks."
+    }
+  },
+  {
+    "id": "L2_018",
+    "difficulty": "L2",
+    "query": "Load file_name, analyze emotional stability and workload trends, then assess depression, anxiety, and burnout risk proxies.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionStabilityAnalyzer",
+        "MentalWorkloadCalculator",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionStabilityAnalyzer",
+      "MentalWorkloadCalculator",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L2_019",
+    "difficulty": "L2",
+    "query": "Load file_name, apply an 8-13 Hz filter, visualize the PSD, and analyze emotional stability complexity.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter",
+      "EmotionStabilityAnalyzer"
+    ]
+  },
+  {
+    "id": "L2_020",
+    "difficulty": "L2",
+    "query": "Load file_name, check quality, apply a 0.5-40 Hz filter, extract emotion biomarkers, analyze stability, and assess mental-health risks.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "EEGPreprocessor",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "EEGPreprocessor",
+      "EmotionBiomarkerExtractor",
+      "EmotionStabilityAnalyzer",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_001",
+    "difficulty": "L3",
+    "query": "Load file_name: visualize the PSD distribution in the alpha band, analyze emotional-stability complexity, and examine the sleep architecture report to assess ease of falling asleep.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter",
+        "EmotionStabilityAnalyzer",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter",
+      "EmotionStabilityAnalyzer",
+      "SleepStager",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L3_002",
+    "difficulty": "L3",
+    "query": "Assess whether this recording supports an anxiety-induced insomnia profile, combining sleep continuity with emotional regulation and stress biomarkers.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepReportGenerator",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepReportGenerator",
+      "EmotionBiomarkerExtractor",
+      "EmotionStabilityAnalyzer",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_003",
+    "difficulty": "L3",
+    "query": "Investigate whether restless fragmented sleep is accompanied by elevated stress and unstable mood.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepArousalDetector",
+        "SleepReportGenerator",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepArousalDetector",
+      "SleepReportGenerator",
+      "EmotionBiomarkerExtractor",
+      "EmotionStabilityAnalyzer"
+    ]
+  },
+  {
+    "id": "L3_004",
+    "difficulty": "L3",
+    "query": "Evaluate whether burnout-like fatigue is associated with poor restorative deep sleep.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSlowWaveDetector",
+        "SleepReportGenerator",
+        "MentalWorkloadCalculator",
+        "EmotionStabilityAnalyzer",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSlowWaveDetector",
+      "SleepReportGenerator",
+      "MentalWorkloadCalculator",
+      "EmotionStabilityAnalyzer",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_005",
+    "difficulty": "L3",
+    "query": "Give a research-only assessment of cognitive fatigue together with sleep fragmentation and architecture.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepArousalDetector",
+        "SleepReportGenerator",
+        "MentalWorkloadCalculator",
+        "EmotionBiomarkerExtractor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepArousalDetector",
+      "SleepReportGenerator",
+      "MentalWorkloadCalculator",
+      "EmotionBiomarkerExtractor"
+    ]
+  },
+  {
+    "id": "L3_006",
+    "difficulty": "L3",
+    "query": "Screen this night for microstructure changes relevant to neurodegeneration and relate them to emotional stability.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSpindleDetector",
+        "SleepKComplexDetector",
+        "SleepArousalDetector",
+        "SleepDisorderRiskAssessor",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSpindleDetector",
+      "SleepKComplexDetector",
+      "SleepArousalDetector",
+      "SleepDisorderRiskAssessor",
+      "EmotionStabilityAnalyzer"
+    ]
+  },
+  {
+    "id": "L3_007",
+    "difficulty": "L3",
+    "query": "Perform a comprehensive research-only sleep disorder risk assessment for this recording.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSpindleDetector",
+        "SleepKComplexDetector",
+        "SleepArousalDetector",
+        "SleepDisorderRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSpindleDetector",
+      "SleepKComplexDetector",
+      "SleepArousalDetector",
+      "SleepDisorderRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_008",
+    "difficulty": "L3",
+    "query": "Perform a comprehensive research-only mental-health assessment for depression, anxiety, and burnout.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer",
+        "MentalWorkloadCalculator",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionBiomarkerExtractor",
+      "EmotionStabilityAnalyzer",
+      "MentalWorkloadCalculator",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_009",
+    "difficulty": "L3",
+    "query": "Assess whether sleep debt and fragmented architecture could be contributing to emotional instability.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepArousalDetector",
+        "SleepReportGenerator",
+        "EmotionStabilityAnalyzer",
+        "MentalWorkloadCalculator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepArousalDetector",
+      "SleepReportGenerator",
+      "EmotionStabilityAnalyzer",
+      "MentalWorkloadCalculator"
+    ]
+  },
+  {
+    "id": "L3_010",
+    "difficulty": "L3",
+    "query": "Assess fitness for sustained cognitive work by jointly reviewing sleep quality, fatigue accumulation, and workload proxies.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepReportGenerator",
+        "MentalWorkloadCalculator",
+        "EmotionBiomarkerExtractor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepReportGenerator",
+      "MentalWorkloadCalculator",
+      "EmotionBiomarkerExtractor"
+    ]
+  },
+  {
+    "id": "L3_011",
+    "difficulty": "L3",
+    "query": "Investigate a withdrawal-valence insomnia profile using hemispheric alpha asymmetry and sleep-onset metrics.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionFAAAnalyzer",
+        "EmotionBiomarkerExtractor",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionFAAAnalyzer",
+      "EmotionBiomarkerExtractor",
+      "SleepStager",
+      "SleepReportGenerator"
+    ],
+    "query_by_dataset": {
+      "ISRUC-I": "Investigate a withdrawal-valence insomnia profile using F3-A2/F4-A1 alpha asymmetry and sleep-onset metrics.",
+      "HMC": "Investigate a hemispheric-asymmetry insomnia profile using C3-M2/C4-M1 alpha asymmetry and sleep-onset metrics."
+    }
+  },
+  {
+    "id": "L3_012",
+    "difficulty": "L3",
+    "query": "Assess restorative sleep adequacy and whether EEG stress-arousal biomarkers are elevated.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSlowWaveDetector",
+        "SleepReportGenerator",
+        "EmotionBiomarkerExtractor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSlowWaveDetector",
+      "SleepReportGenerator",
+      "EmotionBiomarkerExtractor"
+    ]
+  },
+  {
+    "id": "L3_013",
+    "difficulty": "L3",
+    "query": "Explore a narcolepsy-like early-REM and daytime-drowsiness profile using available sleep and fatigue proxies.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepReportGenerator",
+        "EmotionBiomarkerExtractor",
+        "MentalWorkloadCalculator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepReportGenerator",
+      "EmotionBiomarkerExtractor",
+      "MentalWorkloadCalculator"
+    ]
+  },
+  {
+    "id": "L3_014",
+    "difficulty": "L3",
+    "query": "Relate hemispheric alpha asymmetry to sleep-onset difficulty and mood stability.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EmotionFAAAnalyzer",
+        "EmotionStabilityAnalyzer",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EmotionFAAAnalyzer",
+      "EmotionStabilityAnalyzer",
+      "SleepStager",
+      "SleepReportGenerator"
+    ],
+    "query_by_dataset": {
+      "ISRUC-I": "Relate F3-A2/F4-A1 alpha asymmetry to sleep-onset difficulty and mood stability.",
+      "HMC": "Relate C3-M2/C4-M1 hemispheric alpha asymmetry to sleep-onset difficulty and mood stability."
+    }
+  },
+  {
+    "id": "L3_015",
+    "difficulty": "L3",
+    "query": "Assess whether frequent cortical arousals coexist with emotional instability and anxiety-related biomarkers.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepArousalDetector",
+        "EmotionStabilityAnalyzer",
+        "EmotionBiomarkerExtractor",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepArousalDetector",
+      "EmotionStabilityAnalyzer",
+      "EmotionBiomarkerExtractor",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_016",
+    "difficulty": "L3",
+    "query": "Prepare a reproducible alpha-band artifact and combine its spectral interpretation with a sleep architecture assessment.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGPreprocessor",
+        "EEGPloter",
+        "EEGSaver",
+        "EmotionBiomarkerExtractor",
+        "SleepStager",
+        "SleepReportGenerator"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGPreprocessor",
+      "EEGPloter",
+      "EEGSaver",
+      "EmotionBiomarkerExtractor",
+      "SleepStager",
+      "SleepReportGenerator"
+    ]
+  },
+  {
+    "id": "L3_017",
+    "difficulty": "L3",
+    "query": "Run a quality-gated comprehensive analysis of sleep continuity, workload, and emotional regulation.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "SleepStager",
+        "SleepReportGenerator",
+        "MentalWorkloadCalculator",
+        "EmotionStabilityAnalyzer"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "SleepStager",
+      "SleepReportGenerator",
+      "MentalWorkloadCalculator",
+      "EmotionStabilityAnalyzer"
+    ]
+  },
+  {
+    "id": "L3_018",
+    "difficulty": "L3",
+    "query": "Create a visual research dashboard showing sleep architecture, whole-night spectral dynamics, and emotion-related PSD information.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepHypnogramsPloter",
+        "SleepSpectrogramPloter",
+        "EEGPloter",
+        "EmotionBiomarkerExtractor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepHypnogramsPloter",
+      "SleepSpectrogramPloter",
+      "EEGPloter",
+      "EmotionBiomarkerExtractor"
+    ]
+  },
+  {
+    "id": "L3_019",
+    "difficulty": "L3",
+    "query": "Determine whether reduced deep-sleep slow waves and progressive fatigue support a burnout-like profile.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "SleepStager",
+        "SleepSlowWaveDetector",
+        "SleepReportGenerator",
+        "MentalWorkloadCalculator",
+        "EmotionStabilityAnalyzer",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "SleepStager",
+      "SleepSlowWaveDetector",
+      "SleepReportGenerator",
+      "MentalWorkloadCalculator",
+      "EmotionStabilityAnalyzer",
+      "MentalHealthRiskAssessor"
+    ]
+  },
+  {
+    "id": "L3_020",
+    "difficulty": "L3",
+    "query": "Produce a comprehensive research-only brain-health summary integrating signal quality, sleep disorder proxies, emotional stability, workload, and mental-health risk.",
+    "input_file": [
+      "file_name"
+    ],
+    "ground_truth": {
+      "routing": [
+        [
+          "SleepAgent"
+        ],
+        [
+          "EmotionAgent"
+        ]
+      ],
+      "must_have_tools": [
+        "EEGFileLoader",
+        "EEGQualityAssessor",
+        "SleepStager",
+        "SleepSpindleDetector",
+        "SleepKComplexDetector",
+        "SleepArousalDetector",
+        "SleepDisorderRiskAssessor",
+        "EmotionBiomarkerExtractor",
+        "EmotionStabilityAnalyzer",
+        "MentalWorkloadCalculator",
+        "MentalHealthRiskAssessor"
+      ]
+    },
+    "expected_tool_order": [
+      "EEGFileLoader",
+      "EEGQualityAssessor",
+      "SleepStager",
+      "SleepSpindleDetector",
+      "SleepKComplexDetector",
+      "SleepArousalDetector",
+      "SleepDisorderRiskAssessor",
+      "EmotionBiomarkerExtractor",
+      "EmotionStabilityAnalyzer",
+      "MentalWorkloadCalculator",
+      "MentalHealthRiskAssessor"
+    ]
+  }
+]

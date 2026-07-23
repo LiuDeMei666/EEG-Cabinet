@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+import numbers
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -18,7 +20,7 @@ from .registry import ToolError, registry
 from .schemas import SchemaError, sanitize, validate_dispatch, validate_plan
 from .state import SharedState
 
-# Importing registers all 11 tools.
+# Importing registers the paper's complete set of 20 tools.
 from . import tools as _registered_tools  # noqa: F401,E402
 
 
@@ -43,11 +45,109 @@ def _validate_synthesis(value: dict[str, Any]) -> dict[str, Any]:
     return {"response": response}
 
 
+def _number_summary(values: list[float]) -> dict[str, float | int]:
+    finite = [float(value) for value in values if math.isfinite(float(value))]
+    if not finite:
+        return {"count": 0}
+    return {
+        "count": len(finite),
+        "mean": sum(finite) / len(finite),
+        "minimum": min(finite),
+        "maximum": max(finite),
+    }
+
+
+def _compact_value(value: Any, depth: int = 0) -> Any:
+    if depth >= 4:
+        return "<omitted from LLM context; full value retained in trace>"
+    if isinstance(value, dict):
+        items = list(value.items())
+        output = {
+            str(key): _compact_value(item, depth + 1)
+            for key, item in items[:16]
+        }
+        if len(items) > 16:
+            output["_omitted_keys"] = len(items) - 16
+        return output
+    if isinstance(value, (list, tuple)):
+        if len(value) > 12 and all(
+            isinstance(item, numbers.Real) and not isinstance(item, bool)
+            for item in value
+        ):
+            return {"numeric_summary": _number_summary([float(item) for item in value])}
+        output = [_compact_value(item, depth + 1) for item in value[:12]]
+        if len(value) > 12:
+            output.append({"_omitted_items": len(value) - 12})
+        return output
+    if isinstance(value, str) and len(value) > 1200:
+        return value[:1200] + "…"
+    return sanitize(value)
+
+
+def _channel_metric_summary(records: dict[str, Any]) -> dict[str, Any]:
+    metrics: dict[str, list[float]] = {}
+    for row in records.values():
+        if not isinstance(row, dict):
+            continue
+        for name, value in row.items():
+            if isinstance(value, numbers.Real) and not isinstance(value, bool):
+                metrics.setdefault(str(name), []).append(float(value))
+    return {
+        "channel_count": len(records),
+        "metrics_across_channels": {
+            name: _number_summary(values) for name, values in list(metrics.items())[:24]
+        },
+    }
+
+
+def _tool_result_for_llm(tool_name: str, result: Any) -> Any:
+    if tool_name != "EEGFeatureAnalysis" or not isinstance(result, dict):
+        return _compact_value(result)
+    output: dict[str, Any] = {
+        key: _compact_value(result[key])
+        for key in (
+            "feature_type",
+            "channels",
+            "sampling_rate",
+            "sampled_for_efficiency",
+            "notice",
+        )
+        if key in result
+    }
+    for domain in ("time_domain", "freq_domain", "nonlinear"):
+        records = result.get(domain)
+        if isinstance(records, dict):
+            output[domain] = _channel_metric_summary(records)
+    connectivity = result.get("connectivity")
+    if isinstance(connectivity, dict):
+        summary: dict[str, Any] = {
+            "channels": _compact_value(connectivity.get("channels", []))
+        }
+        for name in (
+            "pearson",
+            "phase_locking_value",
+            "magnitude_squared_coherence",
+        ):
+            matrix = connectivity.get(name)
+            values = [
+                float(item)
+                for row in matrix or []
+                for item in (row if isinstance(row, list) else [])
+                if isinstance(item, numbers.Real)
+            ]
+            if values:
+                summary[name] = _number_summary(values)
+        output["connectivity"] = summary
+    return output
+
+
 class BrainAgent:
     def __init__(
         self,
         config: dict[str, Any],
         llm_client: JSONClient | None = None,
+        supervisor_llm_client: JSONClient | None = None,
+        subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
     ):
         self.config = config
@@ -60,6 +160,8 @@ class BrainAgent:
                 retries=int(llm.get("json_retries", 2)),
             )
         self.llm = llm_client
+        self.supervisor_llm = supervisor_llm_client or llm_client
+        self.subagent_llm = subagent_llm_client or llm_client
         self.rag = rag or TwoStageRAG(config)
         self.history: list[dict[str, str]] = []
 
@@ -70,9 +172,17 @@ class BrainAgent:
         *,
         overrides: dict[str, Any] | None = None,
         llm_client: JSONClient | None = None,
+        supervisor_llm_client: JSONClient | None = None,
+        subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
     ) -> "BrainAgent":
-        return cls(load_config(path, overrides), llm_client=llm_client, rag=rag)
+        return cls(
+            load_config(path, overrides),
+            llm_client=llm_client,
+            supervisor_llm_client=supervisor_llm_client,
+            subagent_llm_client=subagent_llm_client,
+            rag=rag,
+        )
 
     def _validate_input(self, path: str | Path) -> Path:
         resolved = Path(path).expanduser().resolve()
@@ -89,7 +199,7 @@ class BrainAgent:
         sub_reports: list[dict[str, Any]],
     ) -> dict[str, Any]:
         tools = registry.schemas_for(agent_name)
-        plan = self.llm.generate(
+        plan = self.subagent_llm.generate(
             subagent_plan_messages(agent_name, task, tools, sub_reports, state.summary()),
             self.config["llm"]["subagent_model"],
             validate_plan,
@@ -101,7 +211,13 @@ class BrainAgent:
             try:
                 for call in plan["plan"]:
                     result = registry.execute(agent_name, call["tool_name"], call["tool_args"], state)
-                    execution_results.append({"tool_name": call["tool_name"], "result": sanitize(result)})
+                    execution_results.append(
+                        {
+                            "tool_name": call["tool_name"],
+                            "result": _tool_result_for_llm(call["tool_name"], result),
+                            "full_result_location": "trace.jsonl",
+                        }
+                    )
                 break
             except ToolError as exc:
                 if replan_count >= int(self.config["runtime"].get("max_replans", 1)):
@@ -115,7 +231,7 @@ class BrainAgent:
                     return report
                 replan_count += 1
                 state.record("subagent_replan", agent=agent_name, error=str(exc), attempt=replan_count)
-                plan = self.llm.generate(
+                plan = self.subagent_llm.generate(
                     subagent_plan_messages(
                         agent_name,
                         task,
@@ -137,7 +253,7 @@ class BrainAgent:
             knowledge = []
             state.record("rag_unavailable", agent=agent_name, error=str(exc))
         state.record("rag_retrieval", agent=agent_name, result_count=len(knowledge))
-        report = self.llm.generate(
+        report = self.subagent_llm.generate(
             subagent_report_messages(
                 agent_name,
                 task,
@@ -168,7 +284,7 @@ class BrainAgent:
         state = SharedState.create(eeg, annotation, self.config)
         state.record("run_start", query=query, eeg_path=eeg, annotation_path=annotation)
 
-        dispatch = self.llm.generate(
+        dispatch = self.supervisor_llm.generate(
             supervisor_dispatch_messages(query, self.history, state.summary()),
             self.config["llm"]["supervisor_model"],
             validate_dispatch,
@@ -177,15 +293,34 @@ class BrainAgent:
         sub_reports: list[dict[str, Any]] = []
         if dispatch["needs_dispatch"]:
             for item in dispatch["task_queue"]:
-                sub_reports.append(
-                    self._execute_task(item["target_agent"], item["task_content"], state, sub_reports)
+                try:
+                    report = self._execute_task(
+                        item["target_agent"], item["task_content"], state, sub_reports
+                    )
+                except Exception as exc:
+                    report = {
+                        "status": "error",
+                        "agent": item["target_agent"],
+                        "task": item["task_content"],
+                        "result": f"{type(exc).__name__}: {exc}",
+                    }
+                    state.record("subagent_error", **report)
+                sub_reports.append(report)
+            try:
+                synthesis = self.supervisor_llm.generate(
+                    supervisor_synthesis_messages(query, sub_reports, state.summary()),
+                    self.config["llm"]["supervisor_model"],
+                    _validate_synthesis,
                 )
-            synthesis = self.llm.generate(
-                supervisor_synthesis_messages(query, sub_reports, state.summary()),
-                self.config["llm"]["supervisor_model"],
-                _validate_synthesis,
-            )
-            response = synthesis["response"]
+                response = synthesis["response"]
+            except Exception as exc:
+                state.record(
+                    "run_error",
+                    stage="supervisor_synthesis",
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                )
+                response = "The analysis could not be synthesized because the supervisor model failed."
         else:
             response = dispatch["direct_response"]
 

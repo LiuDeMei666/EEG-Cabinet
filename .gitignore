@@ -8,6 +8,7 @@ assets/checkpoints/
 knowledge/indexes/
 knowledge/shared/existing_eegagent_docs/
 runs/
+results/
 dist/
 build/
 *.egg-info/

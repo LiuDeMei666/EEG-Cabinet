@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from brainagent.llm import OpenAIJSONClient
+from brainagent.llm import OpenAIJSONClient, _extract_validated_json
 from brainagent.rag import TwoStageRAG
 
 
@@ -23,6 +23,17 @@ def test_openai_json_client_retries_invalid_output(monkeypatch):
         [{"role": "user", "content": "x"}], "mock", lambda item: item if item.get("ok") else (_ for _ in ()).throw(ValueError("bad"))
     )
     assert value == {"ok": True}
+
+
+def test_json_extraction_skips_unvalidated_prefix_object():
+    content = '{}\n```json\n{"plan": []}\n```'
+    value = _extract_validated_json(
+        content,
+        lambda item: item
+        if isinstance(item.get("plan"), list)
+        else (_ for _ in ()).throw(ValueError("plan missing")),
+    )
+    assert value == {"plan": []}
 
 
 class DummyTokenizer:

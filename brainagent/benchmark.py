@@ -23,7 +23,11 @@ def evaluate_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str, A
         for item in result["trace"]
         if item.get("event") == "tool_end"
     ]
-    failed = [item for item in result["trace"] if item.get("event") == "tool_error"]
+    failed = [
+        item
+        for item in result["trace"]
+        if item.get("event") in {"tool_error", "subagent_error", "run_error"}
+    ]
     required = case["ground_truth"]["must_have_tools"]
     routing_ok = _routing_matches(predicted_agents, case["ground_truth"]["routing"])
     tools_ok = all(name in executed for name in required)
@@ -77,4 +81,3 @@ def run_suite(
     output.write_text(json.dumps(sanitize(summary), ensure_ascii=False, indent=2), encoding="utf-8")
     summary["summary_path"] = str(output.resolve())
     return summary
-

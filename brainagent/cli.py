@@ -10,13 +10,17 @@ from .agent import BrainAgent
 from .benchmark import run_suite
 from .config import api_key_from_config, load_config
 from .llm import RuleBasedMockClient
+from .output_quality import run_output_quality
 from .rag import TwoStageRAG
+from .reproduction import default_experiments, run_reproduction
 from .schemas import sanitize
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROJECT_ROOT / "config" / "default.yaml"
 DEFAULT_SUITE = PROJECT_ROOT / "benchmarks" / "paper_examples.json"
+FULL_SUITE = PROJECT_ROOT / "benchmarks" / "brainagent_60_tasks.json"
+PAPER_SUBJECTS = PROJECT_ROOT / "benchmarks" / "paper_subjects.json"
 
 
 def _print(value: Any) -> None:
@@ -68,6 +72,46 @@ def command_benchmark(args) -> int:
     return 0 if summary["task_completion_rate"] == 1.0 else 1
 
 
+def command_reproduce(args) -> int:
+    available = {item.label: item for item in default_experiments()}
+    aliases = {
+        "v4-flash": "deepseek-v4-pro__deepseek-v4-flash",
+        "early": "deepseek-v4-pro__deepseek-r1-distill-qwen-7b",
+    }
+    requested = [aliases.get(name, name) for name in args.experiments]
+    missing = [name for name in requested if name not in available]
+    if missing:
+        raise ValueError(f"Unknown reproduction experiments: {missing}")
+    summary = run_reproduction(
+        args.config,
+        args.suite,
+        args.subjects,
+        args.data_root,
+        args.output,
+        experiments=[available[name] for name in requested],
+        repeats=args.repeats,
+        workers=args.workers,
+        task_limit=args.task_limit,
+        subject_limit=args.subject_limit,
+        task_ids=args.task_ids,
+        subject_ids=args.subject_ids,
+        retry_errors=not args.no_retry_errors,
+    )
+    _print(summary)
+    return 0
+
+
+def command_output_quality(args) -> int:
+    summary = run_output_quality(
+        args.config,
+        args.subjects,
+        args.data_root,
+        args.output,
+    )
+    _print(summary)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="BrainAgent EEG multi-agent MVP")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -96,10 +140,39 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--limit", type=int, default=0)
     benchmark.add_argument("--mock", action="store_true")
     benchmark.set_defaults(function=command_benchmark)
+
+    reproduce = subparsers.add_parser(
+        "reproduce", help="Run the resumable 60-task x 10-subject x 5-repeat paper protocol"
+    )
+    reproduce.add_argument("--suite", default=str(FULL_SUITE))
+    reproduce.add_argument("--subjects", default=str(PAPER_SUBJECTS))
+    reproduce.add_argument("--data-root", required=True)
+    reproduce.add_argument("--output", required=True)
+    reproduce.add_argument(
+        "--experiments",
+        nargs="+",
+        default=["v4-flash", "early"],
+        help="v4-flash, early, or an exact experiment label",
+    )
+    reproduce.add_argument("--repeats", type=int, default=5)
+    reproduce.add_argument("--workers", type=int, default=4)
+    reproduce.add_argument("--task-limit", type=int, default=0)
+    reproduce.add_argument("--subject-limit", type=int, default=0)
+    reproduce.add_argument("--task-ids", nargs="+", help="Optional exact benchmark task IDs")
+    reproduce.add_argument("--subject-ids", nargs="+", help="Optional exact paper subject IDs")
+    reproduce.add_argument("--no-retry-errors", action="store_true")
+    reproduce.set_defaults(function=command_reproduce)
+
+    quality = subparsers.add_parser(
+        "output-quality", help="Run the paper appendix's nine output-quality cases on ISRUC I001-I005"
+    )
+    quality.add_argument("--subjects", default=str(PAPER_SUBJECTS))
+    quality.add_argument("--data-root", required=True)
+    quality.add_argument("--output", required=True)
+    quality.set_defaults(function=command_output_quality)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     return int(args.function(args))
-

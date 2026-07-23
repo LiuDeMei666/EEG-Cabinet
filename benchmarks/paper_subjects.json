@@ -1,0 +1,62 @@
+[
+  {
+    "id": "ISRUC-I001",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I001/eeg/sub-I001_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I001/eeg/sub-I001_task-sleep_events.tsv"
+  },
+  {
+    "id": "ISRUC-I002",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I002/eeg/sub-I002_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I002/eeg/sub-I002_task-sleep_events.tsv"
+  },
+  {
+    "id": "ISRUC-I003",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I003/eeg/sub-I003_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I003/eeg/sub-I003_task-sleep_events.tsv"
+  },
+  {
+    "id": "ISRUC-I004",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I004/eeg/sub-I004_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I004/eeg/sub-I004_task-sleep_events.tsv"
+  },
+  {
+    "id": "ISRUC-I005",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I005/eeg/sub-I005_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I005/eeg/sub-I005_task-sleep_events.tsv"
+  },
+  {
+    "id": "ISRUC-I006",
+    "dataset": "ISRUC-I",
+    "eeg": "isruc/sub-I006/eeg/sub-I006_task-sleep_eeg.edf",
+    "annotation": "isruc/sub-I006/eeg/sub-I006_task-sleep_events.tsv"
+  },
+  {
+    "id": "HMC-SN001",
+    "dataset": "HMC",
+    "eeg": "hmc/SN001.edf",
+    "annotation": "hmc/SN001_sleepscoring.edf"
+  },
+  {
+    "id": "HMC-SN002",
+    "dataset": "HMC",
+    "eeg": "hmc/SN002.edf",
+    "annotation": "hmc/SN002_sleepscoring.edf"
+  },
+  {
+    "id": "HMC-SN003",
+    "dataset": "HMC",
+    "eeg": "hmc/SN003.edf",
+    "annotation": "hmc/SN003_sleepscoring.edf"
+  },
+  {
+    "id": "HMC-SN004",
+    "dataset": "HMC",
+    "eeg": "hmc/SN004.edf",
+    "annotation": "hmc/SN004_sleepscoring.edf"
+  }
+]

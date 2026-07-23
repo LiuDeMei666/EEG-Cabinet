@@ -38,14 +38,21 @@ def extract_json_object(text: str) -> dict[str, Any]:
     cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text.strip(), flags=re.I)
     try:
         value = json.loads(cleaned)
-    except json.JSONDecodeError:
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start < 0 or end <= start:
-            raise SchemaError("No JSON object found in model output")
-        try:
-            value = json.loads(cleaned[start : end + 1])
-        except json.JSONDecodeError as exc:
-            raise SchemaError(f"Invalid JSON: {exc}") from exc
+    except json.JSONDecodeError as initial_error:
+        decoder = json.JSONDecoder()
+        value = None
+        for match in re.finditer(r"\{", cleaned):
+            try:
+                candidate, _ = decoder.raw_decode(cleaned, match.start())
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict):
+                value = candidate
+                break
+        if value is None:
+            if "{" not in cleaned:
+                raise SchemaError("No JSON object found in model output")
+            raise SchemaError(f"Invalid JSON: {initial_error}") from initial_error
     if not isinstance(value, dict):
         raise SchemaError("Expected a JSON object")
     return value
@@ -120,4 +127,3 @@ def sanitize(value: Any) -> Any:
     if isinstance(value, (list, tuple, set)):
         return [sanitize(v) for v in value]
     return str(value)
-
