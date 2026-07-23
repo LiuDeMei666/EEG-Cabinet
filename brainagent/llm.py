@@ -47,10 +47,21 @@ class JSONClient(Protocol):
 
 
 class OpenAIJSONClient:
-    def __init__(self, api_key: str, base_url: str, timeout: int = 120, retries: int = 2):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        timeout: int = 120,
+        retries: int = 2,
+        user_agent: str = "BrainAgent/1.0",
+    ):
         if not api_key:
             raise RuntimeError("DASHSCOPE_API_KEY is required for live BrainAgent execution")
-        self.client = OpenAI(api_key=api_key, base_url=base_url)
+        self.client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            default_headers={"User-Agent": user_agent},
+        )
         self.timeout = timeout
         self.retries = retries
 

@@ -102,6 +102,7 @@ def _make_agent_factory(
         base_url=config["llm"]["base_url"],
         timeout=int(config["llm"].get("timeout_seconds", 120)),
         retries=int(config["llm"].get("json_retries", 2)),
+        user_agent=str(config["llm"].get("user_agent", "BrainAgent/1.0")),
     )
     rag = TwoStageRAG(config)
     if experiment.subagent_backend == "transformers":

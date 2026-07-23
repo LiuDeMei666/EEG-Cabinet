@@ -6,6 +6,7 @@ llm:
   subagent_model: qwen-flash
   timeout_seconds: 120
   json_retries: 2
+  user_agent: BrainAgent/1.0
 
 runtime:
   runs_dir: runs

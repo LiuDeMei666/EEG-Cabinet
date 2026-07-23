@@ -12,6 +12,7 @@ LOG_FILE=results/finalization.log
 
 cd "$PROJECT_ROOT" || exit 1
 mkdir -p "$FINAL_DIR"
+rm -f "$FINAL_DIR/FINALIZED" "$FINAL_DIR/INCOMPLETE"
 
 log() {
   printf '%s %s\n' "$(date --iso-8601=seconds)" "$*" >> "$LOG_FILE"

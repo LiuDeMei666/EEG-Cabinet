@@ -158,6 +158,7 @@ class BrainAgent:
                 base_url=llm["base_url"],
                 timeout=int(llm.get("timeout_seconds", 120)),
                 retries=int(llm.get("json_retries", 2)),
+                user_agent=str(llm.get("user_agent", "BrainAgent/1.0")),
             )
         self.llm = llm_client
         self.supervisor_llm = supervisor_llm_client or llm_client

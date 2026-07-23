@@ -11,6 +11,7 @@ from brainagent.rag import TwoStageRAG
 
 def test_openai_json_client_retries_invalid_output(monkeypatch):
     client = OpenAIJSONClient("test-key", "https://example.invalid", retries=1)
+    assert client.client.default_headers["User-Agent"] == "BrainAgent/1.0"
     responses = iter(["not json", '{"ok": true}'])
 
     def create(**kwargs):
