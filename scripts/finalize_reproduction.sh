@@ -66,7 +66,7 @@ for attempt in 1 2 3; do
     --output "$FULL_DIR" \
     --experiments v4-flash \
     --repeats 5 \
-    --workers 4 >> "$LOG_FILE" 2>&1
+    --workers 2 >> "$LOG_FILE" 2>&1
   full_count=$(count_latest "$FULL_DIR/records.jsonl")
   log "full status-ok records: $full_count/3000"
   if [ "$full_count" -eq 3000 ]; then
