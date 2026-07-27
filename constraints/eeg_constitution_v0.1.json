@@ -1,0 +1,296 @@
+{
+  "name": "EEG Workflow Constitution",
+  "version": "0.1.0",
+  "scope": [
+    "general EEG analysis",
+    "sleep EEG analysis",
+    "BrainAgent tool workflows"
+  ],
+  "decision_policy": {
+    "hard": "A hard violation blocks execution unless a deterministic repair succeeds.",
+    "conditional": "A conditional violation blocks execution only when its task predicate is active.",
+    "soft": "A soft violation is recorded but does not block execution."
+  },
+  "constraints": [
+    {
+      "constraint_id": "C-STR-001",
+      "name": "Registered tool existence",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "tool_exists",
+      "description": "Every planned tool must exist in the runtime registry."
+    },
+    {
+      "constraint_id": "C-STR-002",
+      "name": "Agent tool authorization",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "agent_permission",
+      "description": "The assigned execution agent must be authorized to call the selected tool."
+    },
+    {
+      "constraint_id": "C-STR-003",
+      "name": "Declared argument names",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "argument_name",
+      "description": "Arguments must follow the registered tool schema or an explicit alias rule."
+    },
+    {
+      "constraint_id": "C-STR-004",
+      "name": "Argument type and enum validity",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "argument_schema",
+      "description": "Argument values must satisfy declared JSON types and enumerations."
+    },
+    {
+      "constraint_id": "C-STR-005",
+      "name": "Required arguments",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "required_argument",
+      "description": "Every required tool argument must be supplied."
+    },
+    {
+      "constraint_id": "C-STR-006",
+      "name": "Tool contract coverage",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "tool_contract",
+      "description": "Every executable tool must have a machine-readable EEG-Cabinet contract."
+    },
+    {
+      "constraint_id": "C-STR-007",
+      "name": "Acyclic dependencies",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "dependency_cycle",
+      "description": "Prerequisite resolution must not introduce a dependency cycle."
+    },
+    {
+      "constraint_id": "C-STR-008",
+      "name": "Produced-state reference",
+      "category": "structure",
+      "severity": "hard",
+      "checker": "state_reference",
+      "description": "A step may only consume state produced by the input or an earlier valid step."
+    },
+    {
+      "constraint_id": "C-STATE-001",
+      "name": "EEG must be loaded",
+      "category": "state",
+      "severity": "hard",
+      "checker": "state_prerequisite",
+      "description": "Signal-processing and analysis tools require an EEG-loaded state."
+    },
+    {
+      "constraint_id": "C-STATE-002",
+      "name": "Requested channel availability",
+      "category": "state",
+      "severity": "hard",
+      "checker": "channel_availability",
+      "description": "Explicitly requested channels must be uniquely resolvable in the recording."
+    },
+    {
+      "constraint_id": "C-STATE-003",
+      "name": "Minimum channel count",
+      "category": "state",
+      "severity": "hard",
+      "checker": "channel_count",
+      "description": "Inter-channel connectivity requires at least two valid EEG channels."
+    },
+    {
+      "constraint_id": "C-STATE-004",
+      "name": "Required intermediate result",
+      "category": "state",
+      "severity": "hard",
+      "checker": "result_prerequisite",
+      "description": "Downstream synthesis tools require their declared upstream results."
+    },
+    {
+      "constraint_id": "C-STATE-005",
+      "name": "Output availability before save",
+      "category": "state",
+      "severity": "hard",
+      "checker": "output_before_save",
+      "description": "A requested derived result must exist before it is exported."
+    },
+    {
+      "constraint_id": "C-STATE-006",
+      "name": "No stale result reuse",
+      "category": "state",
+      "severity": "hard",
+      "checker": "state_invalidation",
+      "description": "Loading or transforming the signal invalidates downstream states tied to an earlier signal version."
+    },
+    {
+      "constraint_id": "C-STATE-007",
+      "name": "Input-output compatibility",
+      "category": "state",
+      "severity": "hard",
+      "checker": "input_output_type",
+      "description": "The abstract output state of one tool must satisfy the downstream input contract."
+    },
+    {
+      "constraint_id": "C-SIG-001",
+      "name": "Bandpass range validity",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "bandpass_order",
+      "description": "Bandpass cutoffs must contain two values satisfying 0 <= low < high."
+    },
+    {
+      "constraint_id": "C-SIG-002",
+      "name": "Nyquist validity",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "nyquist",
+      "description": "Every requested frequency must remain strictly below the applicable Nyquist frequency."
+    },
+    {
+      "constraint_id": "C-SIG-003",
+      "name": "Resampling compatibility",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "resampling_frequency",
+      "description": "The resampled rate must preserve the highest target frequency."
+    },
+    {
+      "constraint_id": "C-SIG-004",
+      "name": "Crop ordering",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "crop_order",
+      "description": "Crop bounds must satisfy 0 <= start < end."
+    },
+    {
+      "constraint_id": "C-SIG-005",
+      "name": "Crop range validity",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "crop_duration",
+      "description": "Crop bounds must remain inside the available recording duration."
+    },
+    {
+      "constraint_id": "C-SIG-006",
+      "name": "ICA evidence requirement",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "ica_eog",
+      "description": "The baseline automatic ICA routine requires an EOG channel for component selection."
+    },
+    {
+      "constraint_id": "C-SIG-007",
+      "name": "Positive slice duration",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "positive_duration",
+      "description": "A requested export slice duration must be positive and shorter than the recording."
+    },
+    {
+      "constraint_id": "C-SIG-008",
+      "name": "Supported output destination",
+      "category": "signal",
+      "severity": "hard",
+      "checker": "safe_output_path",
+      "description": "Artifacts must be written only inside the run directory."
+    },
+    {
+      "constraint_id": "C-SLEEP-001",
+      "name": "Sleep report requires staging",
+      "category": "sleep",
+      "severity": "hard",
+      "checker": "sleep_staging",
+      "description": "Sleep architecture reports require a sleep-stage sequence."
+    },
+    {
+      "constraint_id": "C-SLEEP-002",
+      "name": "Sleep metric evidence",
+      "category": "sleep",
+      "severity": "hard",
+      "checker": "sleep_metric_evidence",
+      "description": "Sleep efficiency and architecture metrics require stages and recording duration."
+    },
+    {
+      "constraint_id": "C-SLEEP-003",
+      "name": "Stage-aware event prerequisite",
+      "category": "sleep",
+      "severity": "hard",
+      "checker": "sleep_stage_prerequisite",
+      "description": "Stage-aware spindle, K-complex, slow-wave, and arousal analyses require staging."
+    },
+    {
+      "constraint_id": "C-SLEEP-004",
+      "name": "N2 spindle evidence",
+      "category": "sleep",
+      "severity": "conditional",
+      "checker": "n2_interval",
+      "description": "An N2-specific spindle claim requires identified N2 intervals."
+    },
+    {
+      "constraint_id": "C-SLEEP-005",
+      "name": "N3 slow-wave evidence",
+      "category": "sleep",
+      "severity": "conditional",
+      "checker": "n3_interval",
+      "description": "An N3-specific slow-wave claim requires identified N3 intervals."
+    },
+    {
+      "constraint_id": "C-SLEEP-006",
+      "name": "Hypnogram staging prerequisite",
+      "category": "sleep",
+      "severity": "hard",
+      "checker": "hypnogram_staging",
+      "description": "A hypnogram requires an ordered stage sequence."
+    },
+    {
+      "constraint_id": "C-SLEEP-007",
+      "name": "No unsupported sleep diagnosis",
+      "category": "sleep",
+      "severity": "soft",
+      "checker": "diagnostic_scope",
+      "description": "Research proxy outputs must not be presented as clinical diagnoses."
+    },
+    {
+      "constraint_id": "C-SEM-001",
+      "name": "Alpha waveform isolation",
+      "category": "semantic",
+      "severity": "conditional",
+      "checker": "alpha_waveform",
+      "description": "An alpha-band time waveform, raw-style plot, or saved band-limited signal requires 8-13 Hz isolation."
+    },
+    {
+      "constraint_id": "C-SEM-002",
+      "name": "Alpha power via spectral integration",
+      "category": "semantic",
+      "severity": "soft",
+      "checker": "alpha_power",
+      "description": "Alpha power may be computed from a broadband PSD and must not always force a prior narrow-band filter."
+    },
+    {
+      "constraint_id": "C-SEM-003",
+      "name": "PSD display semantics",
+      "category": "semantic",
+      "severity": "soft",
+      "checker": "psd_display",
+      "description": "A frequency-limited PSD visualization may use display limits without narrow-band time filtering."
+    },
+    {
+      "constraint_id": "C-SEM-004",
+      "name": "No default ICA",
+      "category": "semantic",
+      "severity": "soft",
+      "checker": "artifact_method",
+      "description": "An unspecified artifact-removal request does not automatically imply ICA."
+    },
+    {
+      "constraint_id": "C-SEM-005",
+      "name": "Research interpretation scope",
+      "category": "semantic",
+      "severity": "soft",
+      "checker": "interpretation_scope",
+      "description": "Evidence-supported research proxies must remain distinct from clinical diagnosis."
+    }
+  ]
+}

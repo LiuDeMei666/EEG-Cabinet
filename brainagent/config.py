@@ -48,6 +48,7 @@ def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> di
         "runtime": ["runs_dir"],
         "assets": ["sleep_checkpoint", "bi_encoder", "cross_encoder"],
         "rag": ["knowledge_dir", "index_dir"],
+        "governance": ["constitution_path", "tool_registry_path"],
     }.items():
         for key in keys:
             raw = config.get(section, {}).get(key)

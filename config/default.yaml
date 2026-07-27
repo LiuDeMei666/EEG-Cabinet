@@ -15,6 +15,18 @@ runtime:
   report_language: auto
   max_replans: 1
 
+governance:
+  enabled: true
+  constitution_path: constraints/eeg_constitution_v0.1.json
+  tool_registry_path: constraints/tool_registry_v0.1.json
+  max_repair_rounds: 1
+  repair_weights:
+    INSERT: 1
+    DELETE: 1
+    UPDATE_ARGUMENT: 1
+    REORDER: 2
+    REPLACE: 2
+
 assets:
   sleep_checkpoint: assets/checkpoints/sleepStage.pth
   bi_encoder: assets/models/all-MiniLM-L6-v2

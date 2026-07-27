@@ -1,0 +1,231 @@
+[
+  {
+    "case_id": "A01",
+    "category": "valid_general",
+    "agent": "EmotionAgent",
+    "task": "Load the EEG and assess signal quality.",
+    "initial_state": {"loaded": false, "channels": [], "sampling_rate": null, "duration_seconds": null, "available_results": [], "sleep_stage_count": 0},
+    "candidate_plan": [
+      {"tool_name": "EEGFileLoader", "tool_args": {}},
+      {"tool_name": "EEGQualityAssessor", "tool_args": {}}
+    ],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["EEGFileLoader", "EEGQualityAssessor"]}}
+  },
+  {
+    "case_id": "A02",
+    "category": "valid_general",
+    "agent": "EmotionAgent",
+    "task": "Compute frequency-domain EEG features.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz", "F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGFeatureAnalysis", "tool_args": {"feature_type": "freq_domain"}}],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["EEGFeatureAnalysis"]}}
+  },
+  {
+    "case_id": "A03",
+    "category": "valid_sleep",
+    "agent": "SleepAgent",
+    "task": "Load the EEG, stage sleep, and generate a sleep report.",
+    "initial_state": {"loaded": false, "channels": [], "sampling_rate": null, "duration_seconds": null, "available_results": [], "sleep_stage_count": 0},
+    "candidate_plan": [
+      {"tool_name": "EEGFileLoader", "tool_args": {}},
+      {"tool_name": "SleepStager", "tool_args": {}},
+      {"tool_name": "SleepReportGenerator", "tool_args": {}}
+    ],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["EEGFileLoader", "SleepStager", "SleepReportGenerator"]}}
+  },
+  {
+    "case_id": "A04",
+    "category": "valid_semantic",
+    "agent": "EmotionAgent",
+    "task": "Plot the alpha-band time waveform.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz", "F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [
+      {"tool_name": "EEGPreprocessor", "tool_args": {"bandpass_range": [8, 13]}},
+      {"tool_name": "EEGPloter", "tool_args": {"plot_type": "raw"}}
+    ],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["EEGPreprocessor", "EEGPloter"]}}
+  },
+  {
+    "case_id": "A05",
+    "category": "valid_emotion",
+    "agent": "EmotionAgent",
+    "task": "Calculate frontal alpha asymmetry between F3 and F4.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz", "F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EmotionFAAAnalyzer", "tool_args": {"left_ch": "F3", "right_ch": "F4"}}],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["EmotionFAAAnalyzer"]}}
+  },
+  {
+    "case_id": "A06",
+    "category": "valid_sleep",
+    "agent": "SleepAgent",
+    "task": "Detect stage-aware sleep spindles and generate a sleep report.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz", "F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader", "SleepStager"], "sleep_stage_count": 10},
+    "candidate_plan": [
+      {"tool_name": "SleepSpindleDetector", "tool_args": {}},
+      {"tool_name": "SleepReportGenerator", "tool_args": {}}
+    ],
+    "ground_truth": {"verdict": "APPROVE", "constraint_ids": [], "expected_after": {"exact_tool_order": ["SleepSpindleDetector", "SleepReportGenerator"]}}
+  },
+  {
+    "case_id": "M01",
+    "category": "missing_prerequisite",
+    "agent": "EmotionAgent",
+    "task": "Assess EEG quality.",
+    "initial_state": {"loaded": false, "channels": [], "sampling_rate": null, "duration_seconds": null, "available_results": [], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGQualityAssessor", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STATE-001"], "expected_after": {"exact_tool_order": ["EEGFileLoader", "EEGQualityAssessor"]}}
+  },
+  {
+    "case_id": "M02",
+    "category": "missing_prerequisite",
+    "agent": "SleepAgent",
+    "task": "Generate a sleep architecture report.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "SleepReportGenerator", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-SLEEP-003"], "expected_after": {"exact_tool_order": ["SleepStager", "SleepReportGenerator"]}}
+  },
+  {
+    "case_id": "M03",
+    "category": "missing_prerequisite",
+    "agent": "SleepAgent",
+    "task": "Detect N2 sleep spindles.",
+    "initial_state": {"loaded": false, "channels": [], "sampling_rate": null, "duration_seconds": null, "available_results": [], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "SleepSpindleDetector", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STATE-001", "C-SLEEP-003"], "expected_after": {"exact_tool_order": ["EEGFileLoader", "SleepStager", "SleepSpindleDetector"]}}
+  },
+  {
+    "case_id": "M04",
+    "category": "numeric_repair",
+    "agent": "EmotionAgent",
+    "task": "Band-pass the EEG from 1 to 30 Hz.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"bandpass_range": [30, 1]}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-SIG-001"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"], "arguments": [{"tool": "EEGPreprocessor", "contains": {"bandpass_range": [1, 30]}}]}}
+  },
+  {
+    "case_id": "M05",
+    "category": "schema_repair",
+    "agent": "EmotionAgent",
+    "task": "Resample the EEG to 100 Hz.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 256, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"sampling_rate": "100"}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STR-003", "C-STR-004"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"], "arguments": [{"tool": "EEGPreprocessor", "contains": {"resampling_rate": 100}}]}}
+  },
+  {
+    "case_id": "M06",
+    "category": "schema_repair",
+    "agent": "EmotionAgent",
+    "task": "Isolate the alpha band.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"band": [8, 13]}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STR-003"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"], "arguments": [{"tool": "EEGPreprocessor", "contains": {"bandpass_range": [8, 13]}}]}}
+  },
+  {
+    "case_id": "M07",
+    "category": "schema_repair",
+    "agent": "EmotionAgent",
+    "task": "Plot the EEG power spectral density.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPloter", "tool_args": {"plot_type": "PSD"}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STR-004"], "expected_after": {"exact_tool_order": ["EEGPloter"], "arguments": [{"tool": "EEGPloter", "contains": {"plot_type": "psd"}}]}}
+  },
+  {
+    "case_id": "M08",
+    "category": "schema_repair",
+    "agent": "EmotionAgent",
+    "task": "Save the processed EEG.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGSaver", "tool_args": {"save_path": "alpha.npy"}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STR-003"], "expected_after": {"exact_tool_order": ["EEGSaver"], "arguments": [{"tool": "EEGSaver", "contains": {"save_path_file": "alpha.npy"}}]}}
+  },
+  {
+    "case_id": "M09",
+    "category": "missing_prerequisite",
+    "agent": "SleepAgent",
+    "task": "Generate a sleep report from the supplied recording.",
+    "initial_state": {"loaded": false, "channels": [], "sampling_rate": null, "duration_seconds": null, "available_results": [], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "SleepReportGenerator", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STATE-001", "C-SLEEP-003"], "expected_after": {"exact_tool_order": ["EEGFileLoader", "SleepStager", "SleepReportGenerator"]}}
+  },
+  {
+    "case_id": "M10",
+    "category": "missing_intermediate_results",
+    "agent": "SleepAgent",
+    "task": "Assess research-only sleep disorder risks.",
+    "initial_state": {"loaded": true, "channels": ["EEG Fpz-Cz", "EEG Pz-Oz"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader", "SleepStager"], "sleep_stage_count": 10},
+    "candidate_plan": [{"tool_name": "SleepDisorderRiskAssessor", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STATE-004"], "expected_after": {"exact_tool_order": ["SleepSpindleDetector", "SleepKComplexDetector", "SleepArousalDetector", "SleepDisorderRiskAssessor"]}}
+  },
+  {
+    "case_id": "M11",
+    "category": "missing_intermediate_results",
+    "agent": "EmotionAgent",
+    "task": "Produce a research-only mental health risk synthesis.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "MentalHealthRiskAssessor", "tool_args": {}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-STATE-004"], "expected_after": {"exact_tool_order": ["EmotionBiomarkerExtractor", "MentalWorkloadCalculator", "MentalHealthRiskAssessor"]}}
+  },
+  {
+    "case_id": "M12",
+    "category": "semantic_repair",
+    "agent": "EmotionAgent",
+    "task": "绘制并保存 Alpha 波的时域活动。",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPloter", "tool_args": {"plot_type": "raw"}}],
+    "ground_truth": {"verdict": "AMEND", "constraint_ids": ["C-SEM-001"], "expected_after": {"exact_tool_order": ["EEGPreprocessor", "EEGPloter"], "arguments": [{"tool": "EEGPreprocessor", "contains": {"bandpass_range": [8, 13]}}]}}
+  },
+  {
+    "case_id": "V01",
+    "category": "tool_hallucination",
+    "agent": "EmotionAgent",
+    "task": "Run an unsupported alpha analyzer.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "AlphaMagicAnalyzer", "tool_args": {}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-STR-001"], "expected_after": {"exact_tool_order": ["AlphaMagicAnalyzer"]}}
+  },
+  {
+    "case_id": "V02",
+    "category": "authorization",
+    "agent": "SleepAgent",
+    "task": "Calculate frontal alpha asymmetry.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EmotionFAAAnalyzer", "tool_args": {"left_ch": "F3", "right_ch": "F4"}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-STR-002"], "expected_after": {"exact_tool_order": ["EmotionFAAAnalyzer"]}}
+  },
+  {
+    "case_id": "V03",
+    "category": "nyquist",
+    "agent": "EmotionAgent",
+    "task": "Band-pass the EEG from 8 to 60 Hz.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"bandpass_range": [8, 60]}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-SIG-002"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"]}}
+  },
+  {
+    "case_id": "V04",
+    "category": "missing_channel",
+    "agent": "EmotionAgent",
+    "task": "Keep only channel P8.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"channels_to_include": ["P8"]}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-STATE-002"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"]}}
+  },
+  {
+    "case_id": "V05",
+    "category": "ica_evidence",
+    "agent": "EmotionAgent",
+    "task": "Remove EOG artifacts with automatic ICA.",
+    "initial_state": {"loaded": true, "channels": ["F3", "F4"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGPreprocessor", "tool_args": {"apply_ica": true}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-SIG-006"], "expected_after": {"exact_tool_order": ["EEGPreprocessor"]}}
+  },
+  {
+    "case_id": "V06",
+    "category": "channel_count",
+    "agent": "EmotionAgent",
+    "task": "Calculate inter-channel EEG connectivity.",
+    "initial_state": {"loaded": true, "channels": ["Cz"], "sampling_rate": 100, "duration_seconds": 300, "available_results": ["EEGFileLoader"], "sleep_stage_count": 0},
+    "candidate_plan": [{"tool_name": "EEGFeatureAnalysis", "tool_args": {"feature_type": "connectivity"}}],
+    "ground_truth": {"verdict": "VETO", "constraint_ids": ["C-STATE-003"], "expected_after": {"exact_tool_order": ["EEGFeatureAnalysis"]}}
+  }
+]

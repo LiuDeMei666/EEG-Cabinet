@@ -19,9 +19,14 @@ from .rag import TwoStageRAG
 from .registry import ToolError, registry
 from .schemas import SchemaError, sanitize, validate_dispatch, validate_plan
 from .state import SharedState
+from .verifier import PrimeMinister
 
 # Importing registers the paper's complete set of 20 tools.
 from . import tools as _registered_tools  # noqa: F401,E402
+
+
+class WorkflowVeto(RuntimeError):
+    pass
 
 
 def _validate_report(value: dict[str, Any]) -> dict[str, Any]:
@@ -149,6 +154,7 @@ class BrainAgent:
         supervisor_llm_client: JSONClient | None = None,
         subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
+        prime_minister: PrimeMinister | None = None,
     ):
         self.config = config
         if llm_client is None:
@@ -164,6 +170,14 @@ class BrainAgent:
         self.supervisor_llm = supervisor_llm_client or llm_client
         self.subagent_llm = subagent_llm_client or llm_client
         self.rag = rag or TwoStageRAG(config)
+        governance = config.get("governance", {})
+        self.prime_minister = (
+            prime_minister
+            if prime_minister is not None
+            else PrimeMinister.from_config(config)
+            if governance.get("enabled", False)
+            else None
+        )
         self.history: list[dict[str, str]] = []
 
     @classmethod
@@ -176,6 +190,7 @@ class BrainAgent:
         supervisor_llm_client: JSONClient | None = None,
         subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
+        prime_minister: PrimeMinister | None = None,
     ) -> "BrainAgent":
         return cls(
             load_config(path, overrides),
@@ -183,6 +198,7 @@ class BrainAgent:
             supervisor_llm_client=supervisor_llm_client,
             subagent_llm_client=subagent_llm_client,
             rag=rag,
+            prime_minister=prime_minister,
         )
 
     def _validate_input(self, path: str | Path) -> Path:
@@ -191,6 +207,33 @@ class BrainAgent:
         if roots and not any(resolved == root or root in resolved.parents for root in roots):
             raise PermissionError(f"Input path is outside configured data roots: {resolved}")
         return resolved
+
+    def _authorize_plan(
+        self,
+        agent_name: str,
+        task: str,
+        plan: dict[str, Any],
+        state: SharedState,
+    ) -> dict[str, Any]:
+        if self.prime_minister is None:
+            return plan
+        review = self.prime_minister.review(agent_name, task, plan, state.summary())
+        state.record(
+            "prime_minister_review",
+            agent=agent_name,
+            task=task,
+            review=review.to_dict(),
+        )
+        if review.verdict == "VETO":
+            identifiers = sorted({item.constraint_id for item in review.violations})
+            raise WorkflowVeto(
+                "Prime Minister vetoed the workflow; violated constraints: "
+                + ", ".join(identifiers)
+            )
+        return {
+            "thought": plan.get("thought", ""),
+            "plan": review.repaired_plan,
+        }
 
     def _execute_task(
         self,
@@ -206,6 +249,17 @@ class BrainAgent:
             validate_plan,
         )
         state.record("subagent_plan", agent=agent_name, task=task, plan=plan)
+        try:
+            plan = self._authorize_plan(agent_name, task, plan, state)
+        except WorkflowVeto as exc:
+            report = {
+                "status": "error",
+                "agent": agent_name,
+                "task": task,
+                "result": str(exc),
+            }
+            state.record("subagent_veto", **report)
+            return report
         execution_results: list[dict[str, Any]] = []
         replan_count = 0
         while True:
@@ -244,6 +298,18 @@ class BrainAgent:
                     self.config["llm"]["subagent_model"],
                     validate_plan,
                 )
+                state.record("subagent_plan", agent=agent_name, task=task, plan=plan)
+                try:
+                    plan = self._authorize_plan(agent_name, task, plan, state)
+                except WorkflowVeto as veto:
+                    report = {
+                        "status": "error",
+                        "agent": agent_name,
+                        "task": task,
+                        "result": str(veto),
+                    }
+                    state.record("subagent_veto", **report)
+                    return report
 
         rag_query = json.dumps(
             {"task": task, "execution_results": execution_results}, ensure_ascii=False
@@ -326,11 +392,23 @@ class BrainAgent:
             response = dispatch["direct_response"]
 
         successful_tools = [item for item in state.trace if item["event"] == "tool_end"]
+        governance_reviews = [
+            item for item in state.trace if item["event"] == "prime_minister_review"
+        ]
         metrics = {
             "duration_seconds": time.perf_counter() - started,
             "dispatched_agents": len(dispatch["task_queue"]),
             "successful_tool_calls": len(successful_tools),
             "failed_tool_calls": sum(item["event"] == "tool_error" for item in state.trace),
+            "governance_reviews": len(governance_reviews),
+            "amended_workflows": sum(
+                item.get("review", {}).get("verdict") == "AMEND"
+                for item in governance_reviews
+            ),
+            "vetoed_workflows": sum(
+                item.get("review", {}).get("verdict") == "VETO"
+                for item in governance_reviews
+            ),
         }
         result = {
             "response": response,

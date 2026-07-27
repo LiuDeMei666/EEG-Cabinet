@@ -12,8 +12,10 @@ from .config import api_key_from_config, load_config
 from .llm import RuleBasedMockClient
 from .output_quality import run_output_quality
 from .rag import TwoStageRAG
+from .reliability import run_reliability_benchmark
 from .reproduction import default_experiments, run_reproduction
 from .schemas import sanitize
+from .verifier import PrimeMinister
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +23,7 @@ DEFAULT_CONFIG = PROJECT_ROOT / "config" / "default.yaml"
 DEFAULT_SUITE = PROJECT_ROOT / "benchmarks" / "paper_examples.json"
 FULL_SUITE = PROJECT_ROOT / "benchmarks" / "brainagent_60_tasks.json"
 PAPER_SUBJECTS = PROJECT_ROOT / "benchmarks" / "paper_subjects.json"
+RELIABILITY_SUITE = PROJECT_ROOT / "benchmarks" / "eeg_workflow_reliability_v0.1.json"
 
 
 def _print(value: Any) -> None:
@@ -112,6 +115,31 @@ def command_output_quality(args) -> int:
     return 0
 
 
+def command_verify_plan(args) -> int:
+    config = load_config(args.config)
+    verifier = PrimeMinister.from_config(config)
+    value = json.loads(Path(args.plan).expanduser().resolve().read_text(encoding="utf-8"))
+    if isinstance(value, list):
+        value = {"thought": "CLI candidate plan", "plan": value}
+    state = (
+        json.loads(Path(args.state).expanduser().resolve().read_text(encoding="utf-8"))
+        if args.state
+        else {}
+    )
+    _print(verifier.review(args.agent, args.task, value, state).to_dict())
+    return 0
+
+
+def command_reliability_benchmark(args) -> int:
+    config = load_config(args.config)
+    verifier = PrimeMinister.from_config(config)
+    summary = run_reliability_benchmark(verifier, args.suite, args.output)
+    compact = {key: value for key, value in summary.items() if key != "records"}
+    compact["output"] = str(Path(args.output).expanduser().resolve()) if args.output else None
+    _print(compact)
+    return 0 if summary["verdict_accuracy"] == 1.0 else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="BrainAgent EEG multi-agent MVP")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -170,6 +198,27 @@ def build_parser() -> argparse.ArgumentParser:
     quality.add_argument("--data-root", required=True)
     quality.add_argument("--output", required=True)
     quality.set_defaults(function=command_output_quality)
+
+    verify = subparsers.add_parser(
+        "verify-plan",
+        help="Run the Prime Minister on one candidate workflow without executing EEG tools",
+    )
+    verify.add_argument("--plan", required=True, help="JSON plan file")
+    verify.add_argument("--agent", required=True, choices=["SleepAgent", "EmotionAgent"])
+    verify.add_argument("--task", required=True)
+    verify.add_argument("--state", help="Optional JSON state summary")
+    verify.set_defaults(function=command_verify_plan)
+
+    reliability = subparsers.add_parser(
+        "reliability-benchmark",
+        help="Evaluate constraint detection, amendment, and veto decisions",
+    )
+    reliability.add_argument("--suite", default=str(RELIABILITY_SUITE))
+    reliability.add_argument(
+        "--output",
+        default=str(PROJECT_ROOT / "results" / "eeg_cabinet_reliability_v0.1.json"),
+    )
+    reliability.set_defaults(function=command_reliability_benchmark)
     return parser
 
 

@@ -1,0 +1,153 @@
+{
+  "name": "EEG-Cabinet Tool Contracts",
+  "version": "0.1.0",
+  "notes": [
+    "Runtime function signatures remain authoritative for argument schemas.",
+    "This registry adds state prerequisites, state effects, permissions, and conservative argument aliases.",
+    "Loading or preprocessing invalidates sleep-derived states tied to an earlier signal version."
+  ],
+  "tools": {
+    "EEGFileLoader": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": [],
+      "produces": ["EEGFileLoader", "eeg_loaded", "channels_available", "sampling_rate_known", "duration_known"],
+      "invalidates": ["sleep_stages", "SleepStager", "SleepHypnogramsPloter", "SleepSpindleDetector", "SleepKComplexDetector", "SleepSlowWaveDetector", "SleepArousalDetector", "SleepDisorderRiskAssessor", "SleepReportGenerator"],
+      "argument_aliases": {"path": "file_path", "annotation_path": "label_path"}
+    },
+    "EEGPreprocessor": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EEGPreprocessor", "eeg_loaded", "channels_available", "sampling_rate_known", "duration_known"],
+      "invalidates": ["sleep_stages", "SleepStager", "SleepHypnogramsPloter", "SleepSpindleDetector", "SleepKComplexDetector", "SleepSlowWaveDetector", "SleepArousalDetector", "SleepDisorderRiskAssessor", "SleepReportGenerator"],
+      "argument_aliases": {"band": "bandpass_range", "sampling_rate": "resampling_rate", "channels": "channels_to_include"}
+    },
+    "EEGSaver": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EEGSaver"],
+      "invalidates": [],
+      "argument_aliases": {"save_path": "save_path_file", "duration": "slice_duration"}
+    },
+    "EEGPloter": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EEGPloter"],
+      "invalidates": [],
+      "argument_aliases": {"type": "plot_type"}
+    },
+    "EEGFeatureAnalysis": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EEGFeatureAnalysis"],
+      "invalidates": [],
+      "argument_aliases": {"domain": "feature_type"}
+    },
+    "EEGQualityAssessor": {
+      "agents": ["SleepAgent", "EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EEGQualityAssessor"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepStager": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["SleepStager", "sleep_stages"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepHypnogramsPloter": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepHypnogramsPloter"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepSpindleDetector": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepSpindleDetector"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepKComplexDetector": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepKComplexDetector"],
+      "invalidates": [],
+      "argument_aliases": {"plot": "plot_k_complex"}
+    },
+    "SleepSlowWaveDetector": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepSlowWaveDetector"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepArousalDetector": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepArousalDetector"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepSpectrogramPloter": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["SleepSpectrogramPloter"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepDisorderRiskAssessor": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages", "SleepSpindleDetector", "SleepKComplexDetector", "SleepArousalDetector"],
+      "produces": ["SleepDisorderRiskAssessor"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "SleepReportGenerator": {
+      "agents": ["SleepAgent"],
+      "requires": ["eeg_loaded", "sleep_stages"],
+      "produces": ["SleepReportGenerator"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "EmotionFAAAnalyzer": {
+      "agents": ["EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EmotionFAAAnalyzer"],
+      "invalidates": [],
+      "argument_aliases": {"left": "left_ch", "right": "right_ch"}
+    },
+    "EmotionBiomarkerExtractor": {
+      "agents": ["EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EmotionBiomarkerExtractor"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "MentalWorkloadCalculator": {
+      "agents": ["EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["MentalWorkloadCalculator"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "EmotionStabilityAnalyzer": {
+      "agents": ["EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "produces": ["EmotionStabilityAnalyzer"],
+      "invalidates": [],
+      "argument_aliases": {}
+    },
+    "MentalHealthRiskAssessor": {
+      "agents": ["EmotionAgent"],
+      "requires": ["eeg_loaded"],
+      "requires_any": ["EmotionFAAAnalyzer", "EmotionBiomarkerExtractor", "MentalWorkloadCalculator", "EmotionStabilityAnalyzer"],
+      "requires_any_count": 2,
+      "produces": ["MentalHealthRiskAssessor"],
+      "invalidates": [],
+      "argument_aliases": {}
+    }
+  }
+}

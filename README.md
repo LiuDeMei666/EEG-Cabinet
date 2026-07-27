@@ -1,4 +1,39 @@
-# BrainAgent reproduction
+# EEG-Cabinet
+
+**EEG-Cabinet** extends the local BrainAgent reproduction with an independent
+Planner-Verifier-Repair execution gate for agent-generated EEG workflows. The
+original `BrainAgent` directory remains unchanged; this project lives at:
+
+```text
+/home/quanyj/LIUDEMEI/projects/EEG/EEG-Cabinet
+```
+
+The v0.1 implementation adds:
+
+- a machine-readable EEG Workflow Constitution;
+- state contracts for all 20 inherited BrainAgent tools;
+- a mandatory Prime Minister review with `APPROVE`, `AMEND`, and `VETO`;
+- deterministic prerequisite insertion, conservative argument repair, and
+  EEG-specific signal checks;
+- a 24-case smoke benchmark covering valid, repairable, and veto workflows;
+- traceable repair actions, repair cost, deferred data checks, and governance
+  metrics in each run.
+
+Run the current smoke benchmark:
+
+```bash
+source /home/quanyj/huguoqiang/anaconda3/bin/activate EEG_M
+cd /home/quanyj/LIUDEMEI/projects/EEG/EEG-Cabinet
+python -m brainagent reliability-benchmark
+python -m pytest -q
+```
+
+The 24 cases are a self-consistency and regression suite, not paper evidence.
+Paper experiments must use naturally generated plans, independently annotated
+violations, multiple planner models, and the baselines defined in
+`docs/实验与实现说明_v0.1.md`.
+
+## Inherited BrainAgent baseline
 
 An independent implementation of **BrainAgent: A Large Language Model-Driven Multi-Agent Framework for Autonomous Brain
 Signal Understanding**. It reproduces the disclosed hierarchy, all 20 named tools, the two-stage RAG design, a reconstructed
@@ -21,7 +56,7 @@ All clinical-looking output is explicitly research-use only.
 ## Setup on the V100 server
 
 ```bash
-cd /home/quanyj/LIUDEMEI/projects/EEG/BrainAgent
+cd /home/quanyj/LIUDEMEI/projects/EEG/EEG-Cabinet
 /home/quanyj/huguoqiang/anaconda3/envs/EEG_M/bin/python scripts/bootstrap_assets.py
 /home/quanyj/huguoqiang/anaconda3/envs/EEG_M/bin/python -m brainagent index
 ```
