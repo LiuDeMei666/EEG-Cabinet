@@ -9,7 +9,11 @@ from typing import Any
 from .agent import BrainAgent
 from .benchmark import run_suite
 from .config import api_key_from_config, load_config
-from .controlled_benchmark import build_controlled_benchmark
+from .controlled_benchmark import (
+    build_controlled_benchmark,
+    merge_controlled_plan_results,
+    run_controlled_plan_experiment,
+)
 from .llm import RuleBasedMockClient
 from .output_quality import run_output_quality
 from .rag import TwoStageRAG
@@ -192,6 +196,27 @@ def command_build_controlled_benchmark(args) -> int:
     return 0
 
 
+def command_controlled_plan_experiment(args) -> int:
+    if args.merge:
+        summary = merge_controlled_plan_results(args.output)
+        _print(summary)
+        return 0 if summary["complete"] else 2
+    summary = run_controlled_plan_experiment(
+        args.config,
+        args.benchmark,
+        args.output,
+        model=args.model,
+        revision=args.revision,
+        device=args.device,
+        methods=args.methods,
+        shard_index=args.shard_index,
+        num_shards=args.num_shards,
+        max_attempts=args.max_attempts,
+    )
+    _print(summary)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="BrainAgent EEG multi-agent MVP")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -306,6 +331,30 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(PROJECT_ROOT / "benchmarks" / "controlled_workflows_240.json"),
     )
     controlled.set_defaults(function=command_build_controlled_benchmark)
+
+    controlled_run = subparsers.add_parser(
+        "controlled-plan-experiment",
+        help="Run the five methods on the 240-case plan-only controlled benchmark",
+    )
+    controlled_run.add_argument(
+        "--benchmark",
+        default=str(PROJECT_ROOT / "benchmarks" / "controlled_workflows_240.json"),
+    )
+    controlled_run.add_argument("--output", required=True)
+    controlled_run.add_argument("--model", default=DEFAULT_MODEL)
+    controlled_run.add_argument("--revision")
+    controlled_run.add_argument("--device", default="cuda:0")
+    controlled_run.add_argument(
+        "--methods",
+        nargs="+",
+        choices=list(METHODS),
+        default=list(METHODS),
+    )
+    controlled_run.add_argument("--shard-index", type=int, default=0)
+    controlled_run.add_argument("--num-shards", type=int, default=2)
+    controlled_run.add_argument("--max-attempts", type=int, default=2)
+    controlled_run.add_argument("--merge", action="store_true")
+    controlled_run.set_defaults(function=command_controlled_plan_experiment)
     return parser
 
 
