@@ -256,14 +256,14 @@ class TransformersJSONClient:
             encoded = self._tokenizer(prompt, return_tensors="pt").to(self.device)
             input_tokens = int(encoded["input_ids"].shape[1])
             call_seed = self._seed_for(messages, attempt)
-            generator = torch.Generator(device=self.device)
-            generator.manual_seed(call_seed)
+            torch.manual_seed(call_seed)
+            if self.device.startswith("cuda"):
+                torch.cuda.manual_seed_all(call_seed)
             generation_kwargs: dict[str, Any] = {
                 "max_new_tokens": self.max_new_tokens,
                 "do_sample": self.temperature > 0,
                 "pad_token_id": self._tokenizer.pad_token_id,
                 "eos_token_id": self._tokenizer.eos_token_id,
-                "generator": generator,
             }
             if self.temperature > 0:
                 generation_kwargs["temperature"] = self.temperature

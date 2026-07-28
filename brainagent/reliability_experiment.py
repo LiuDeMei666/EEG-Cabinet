@@ -450,6 +450,8 @@ def _systemic_stop_reason(records: list[dict[str, Any]]) -> str | None:
         return f"persistent OOM detected ({oom_count} in first {len(first)})"
     if any(item.get("is_asset_error") for item in first):
         return "asset or data validation failure detected"
+    if len(first) < 100:
+        return None
     errors = Counter(
         str(item.get("error_type"))
         for item in first
