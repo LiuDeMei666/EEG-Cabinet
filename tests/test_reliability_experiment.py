@@ -26,6 +26,22 @@ class _CoverageClient:
         )
 
 
+class _OverreachingCoverageClient:
+    def generate(self, messages, model, validator):
+        return validator(
+            {
+                "covered": False,
+                "missing_requirements": [
+                    "channel information",
+                    "sampling rate",
+                    "verify file integrity",
+                ],
+                "reason": "Adds requirements not stated by the user.",
+                "confidence": 0.95,
+            }
+        )
+
+
 def _verifier() -> PrimeMinister:
     return PrimeMinister.from_config(load_config(PROJECT_ROOT / "config" / "default.yaml"))
 
@@ -105,6 +121,19 @@ def test_intent_checker_blocks_empty_plan_and_wrong_faa_agent():
     )
     assert not wrong_agent["covered"]
     assert any("EmotionAgent" in item for item in wrong_agent["missing_requirements"])
+
+
+def test_intent_checker_discards_llm_requirements_not_grounded_in_task():
+    checker = IntentCoverageChecker(_OverreachingCoverageClient(), "stub")
+    result = checker.check(
+        "EmotionAgent",
+        "Load the EEG file.",
+        [{"tool_name": "EEGFileLoader", "tool_args": {"file_path": "x.edf"}}],
+        {"available_results": []},
+    )
+    assert result["covered"]
+    assert result["missing_requirements"] == []
+    assert result["raw_llm_missing"]
 
 
 def test_king_only_preserves_candidate_without_review():

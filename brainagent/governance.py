@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any, Protocol
 
 from .llm import JSONClient
@@ -213,6 +214,38 @@ class IntentCoverageChecker:
         self.client = client
         self.model = model
 
+    @staticmethod
+    def _grounded_llm_missing(task: str, missing: list[str]) -> list[str]:
+        generic = {
+            "analysis",
+            "analyze",
+            "data",
+            "eeg",
+            "file",
+            "information",
+            "operation",
+            "result",
+            "signal",
+            "task",
+            "workflow",
+            "required",
+        }
+        task_tokens = {
+            token
+            for token in re.findall(r"[a-z0-9]+", task.lower())
+            if len(token) >= 3 and token not in generic
+        }
+        grounded = []
+        for item in missing:
+            tokens = {
+                token
+                for token in re.findall(r"[a-z0-9]+", item.lower())
+                if len(token) >= 3 and token not in generic
+            }
+            if task_tokens.intersection(tokens):
+                grounded.append(item)
+        return grounded
+
     def _deterministic_missing(
         self,
         agent: str,
@@ -270,12 +303,16 @@ class IntentCoverageChecker:
             self.model,
             validate_intent_coverage,
         )
+        raw_llm_missing = list(assessment.get("missing_requirements", []))
+        grounded_llm_missing = self._grounded_llm_missing(task, raw_llm_missing)
         missing = sorted(
-            set(deterministic_missing + list(assessment.get("missing_requirements", [])))
+            set(deterministic_missing + grounded_llm_missing)
         )
+        assessment["raw_llm_missing"] = raw_llm_missing
+        assessment["grounded_llm_missing"] = grounded_llm_missing
         assessment["deterministic_missing"] = deterministic_missing
         assessment["missing_requirements"] = missing
-        assessment["covered"] = bool(assessment["covered"]) and not missing
+        assessment["covered"] = not missing
         return assessment
 
 
