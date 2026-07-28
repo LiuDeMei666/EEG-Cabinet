@@ -559,32 +559,35 @@ def run_reliability_experiment(
             previous = latest.get(key)
             if previous and previous.get("status") == "ok":
                 continue
-            if attempts[key] >= int(max_attempts):
-                continue
-            record = _run_one(
-                config=config,
-                client=client,
-                rag=rag,
-                method=method,
-                task=task,
-                subject=subject,
-                data_root=Path(data_root).expanduser().resolve(),
-                attempt=attempts[key] + 1,
-                phase=phase,
-                shard_index=shard_index,
-            )
-            _append_jsonl(records_path, record)
-            latest[key] = record
-            attempts[key] += 1
-            completed_this_call.append(record)
+            while attempts[key] < int(max_attempts):
+                record = _run_one(
+                    config=config,
+                    client=client,
+                    rag=rag,
+                    method=method,
+                    task=task,
+                    subject=subject,
+                    data_root=Path(data_root).expanduser().resolve(),
+                    attempt=attempts[key] + 1,
+                    phase=phase,
+                    shard_index=shard_index,
+                )
+                _append_jsonl(records_path, record)
+                latest[key] = record
+                attempts[key] += 1
+                completed_this_call.append(record)
+                reason = _systemic_stop_reason(completed_this_call)
+                if reason:
+                    (output / f"STOP-gpu{shard_index}.txt").write_text(
+                        reason + "\n", encoding="utf-8"
+                    )
+                    raise RuntimeError(reason)
+                if record.get("status") == "ok":
+                    break
+                if stop_after and len(completed_this_call) >= int(stop_after):
+                    break
             if stop_after and len(completed_this_call) >= int(stop_after):
                 break
-            reason = _systemic_stop_reason(completed_this_call)
-            if reason:
-                (output / f"STOP-gpu{shard_index}.txt").write_text(
-                    reason + "\n", encoding="utf-8"
-                )
-                raise RuntimeError(reason)
         if stop_after and len(completed_this_call) >= int(stop_after):
             break
     selected = [
