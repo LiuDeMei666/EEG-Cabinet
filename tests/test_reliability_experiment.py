@@ -129,7 +129,10 @@ def test_intent_checker_discards_llm_requirements_not_grounded_in_task():
         "EmotionAgent",
         "Load the EEG file.",
         [{"tool_name": "EEGFileLoader", "tool_args": {"file_path": "x.edf"}}],
-        {"available_results": []},
+        {
+            "available_results": [],
+            "original_user_query": "Load the EEG file.",
+        },
     )
     assert result["covered"]
     assert result["missing_requirements"] == []

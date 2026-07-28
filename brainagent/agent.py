@@ -219,16 +219,19 @@ class BrainAgent:
         task: str,
         plan: dict[str, Any],
         state: SharedState,
+        original_query: str,
     ) -> dict[str, Any]:
         if self.plan_reviewer is None:
             return plan
-        review = self.plan_reviewer.review(agent_name, task, plan, state.summary())
+        review_state = state.summary()
+        review_state["original_user_query"] = original_query
+        review = self.plan_reviewer.review(agent_name, task, plan, review_state)
         state.record(
             "prime_minister_review",
             agent=agent_name,
             task=task,
             method=getattr(self.plan_reviewer, "method", "eeg_cabinet"),
-            state_snapshot=state.summary(),
+            state_snapshot=review_state,
             review=review.to_dict(),
         )
         if review.verdict == "VETO":
@@ -248,6 +251,7 @@ class BrainAgent:
         task: str,
         state: SharedState,
         sub_reports: list[dict[str, Any]],
+        original_query: str,
     ) -> dict[str, Any]:
         tools = registry.schemas_for(agent_name)
         plan = self.subagent_llm.generate(
@@ -263,7 +267,7 @@ class BrainAgent:
             state_snapshot=state.summary(),
         )
         try:
-            plan = self._authorize_plan(agent_name, task, plan, state)
+            plan = self._authorize_plan(agent_name, task, plan, state, original_query)
         except WorkflowVeto as exc:
             report = {
                 "status": "error",
@@ -320,7 +324,13 @@ class BrainAgent:
                     runtime_replan=True,
                 )
                 try:
-                    plan = self._authorize_plan(agent_name, task, plan, state)
+                    plan = self._authorize_plan(
+                        agent_name,
+                        task,
+                        plan,
+                        state,
+                        original_query,
+                    )
                 except WorkflowVeto as veto:
                     report = {
                         "status": "error",
@@ -384,7 +394,11 @@ class BrainAgent:
             for item in dispatch["task_queue"]:
                 try:
                     report = self._execute_task(
-                        item["target_agent"], item["task_content"], state, sub_reports
+                        item["target_agent"],
+                        item["task_content"],
+                        state,
+                        sub_reports,
+                        query,
                     )
                 except Exception as exc:
                     report = {

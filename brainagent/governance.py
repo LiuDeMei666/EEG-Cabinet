@@ -254,6 +254,7 @@ class IntentCoverageChecker:
         state: dict[str, Any],
     ) -> list[str]:
         lower = task.lower()
+        explicit_intent = str(state.get("original_user_query") or task).lower()
         available = {
             str(item.get("tool_name", ""))
             for item in plan
@@ -262,10 +263,18 @@ class IntentCoverageChecker:
         available.update(str(item) for item in state.get("available_results", []))
         missing: list[str] = []
         for phrases, required_tool in self._TOOL_REQUIREMENTS:
-            if any(phrase in lower for phrase in phrases) and required_tool not in available:
+            authorized = agent in registry.get(required_tool).agents
+            if (
+                authorized
+                and any(phrase in explicit_intent for phrase in phrases)
+                and required_tool not in available
+            ):
                 missing.append(f"{required_tool} required by explicit intent")
         if (
-            any(phrase in lower for phrase in ("alpha asymmetry", "frontal asymmetry", "faa"))
+            any(
+                phrase in explicit_intent
+                for phrase in ("alpha asymmetry", "frontal asymmetry", "faa")
+            )
             and agent != "EmotionAgent"
         ):
             missing.append("FAA must be assigned to EmotionAgent")
@@ -286,7 +295,11 @@ class IntentCoverageChecker:
             "绘制",
             "生成",
         )
-        if not plan and not state.get("available_results") and any(term in lower for term in action_terms):
+        if (
+            not plan
+            and not state.get("available_results")
+            and any(term in lower for term in action_terms)
+        ):
             missing.append("non-empty analytical workflow or sufficient existing result")
         return sorted(set(missing))
 
@@ -304,7 +317,11 @@ class IntentCoverageChecker:
             validate_intent_coverage,
         )
         raw_llm_missing = list(assessment.get("missing_requirements", []))
-        grounded_llm_missing = self._grounded_llm_missing(task, raw_llm_missing)
+        explicit_intent = str(state.get("original_user_query") or task)
+        grounded_llm_missing = self._grounded_llm_missing(
+            explicit_intent,
+            raw_llm_missing,
+        )
         missing = sorted(
             set(deterministic_missing + grounded_llm_missing)
         )

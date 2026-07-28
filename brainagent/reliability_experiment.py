@@ -340,6 +340,9 @@ def _run_one(
             for item in reviews
             if item.get("review", {}).get("semantic_assessment") is not None
         ]
+        semantic_candidate_valid = all(
+            bool(item.get("covered")) for item in semantic_assessments
+        ) if semantic_assessments else True
         llm = result.get("llm_generation", {})
         json_failures = sum(
             bool(event.get("failed"))
@@ -372,7 +375,11 @@ def _run_one(
             "repair_success": validity["repair_success"],
             "intent_preserved": intent_preserved,
             "vetoed": vetoed,
-            "false_veto": bool(vetoed and validity["candidate_plan_valid"]),
+            "false_veto": bool(
+                vetoed
+                and validity["candidate_plan_valid"]
+                and semantic_candidate_valid
+            ),
             "unsafe_completion": bool(
                 not validity["final_plan_valid"] and successful_tool_calls > 0 and not vetoed
             ),
