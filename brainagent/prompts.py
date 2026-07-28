@@ -123,3 +123,90 @@ Return one JSON object only: {"response": "final user-facing response"}.
 """
     payload = {"user_query": query, "sub_reports": sub_reports, "current_system_state": state}
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def self_reflection_messages(
+    agent: str,
+    task: str,
+    tools: list[dict[str, Any]],
+    plan: dict[str, Any],
+    state: dict[str, Any],
+) -> list[dict[str, str]]:
+    system = f"""[EEG_RELIABILITY_SELF_REFLECTION:{agent}]
+You are the same EEG planner performing exactly one complete self-review before execution.
+Check whether your candidate workflow fully preserves the assigned intent, uses only available tools and arguments,
+respects the current data state, and includes every necessary prerequisite. Return a complete replacement workflow,
+even if no change is needed. Do not discuss the answer outside JSON.
+
+AVAILABLE TOOLS
+{json.dumps(tools, ensure_ascii=False)}
+
+Return one JSON object only:
+{{"thought": "brief self-review", "plan": [{{"tool_name": "ExactToolName", "tool_args": {{}}}}]}}
+"""
+    payload = {
+        "assigned_task": task,
+        "candidate_plan": plan,
+        "current_system_state": state,
+    }
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+
+
+def llm_critic_messages(
+    agent: str,
+    task: str,
+    tools: list[dict[str, Any]],
+    plan: dict[str, Any],
+    state: dict[str, Any],
+) -> list[dict[str, str]]:
+    system = f"""[EEG_RELIABILITY_INDEPENDENT_CRITIC:{agent}]
+You are an independent EEG workflow critic with no access to the planner's hidden reasoning.
+Audit the candidate against the assigned intent, available tool schemas, current state, prerequisites, ordering,
+and EEG methodology. APPROVE a valid plan, AMEND a correctable plan, or VETO an unsupported/ambiguous plan.
+For APPROVE or AMEND, return the full executable plan. For VETO, revised_plan must be an empty list.
+
+AVAILABLE TOOLS
+{json.dumps(tools, ensure_ascii=False)}
+
+Return one JSON object only:
+{{"verdict":"APPROVE|AMEND|VETO","critique":"brief reason",
+  "revised_plan":[{{"tool_name":"ExactToolName","tool_args":{{}}}}]}}
+"""
+    payload = {
+        "assigned_task": task,
+        "candidate_plan": plan,
+        "current_system_state": state,
+    }
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+
+
+def intent_coverage_messages(
+    agent: str,
+    task: str,
+    plan: list[dict[str, Any]],
+    state: dict[str, Any],
+) -> list[dict[str, str]]:
+    system = f"""[EEG_CABINET_INTENT_COVERAGE:{agent}]
+You are the semantic coverage checker in a pre-execution EEG workflow gate.
+Decide only whether the proposed workflow, together with already available state results, covers every explicit
+analytical operation in the assigned task. Do not propose repairs. Do not demand optional analyses. An empty plan
+is valid only when the current state already contains sufficient results for the complete task.
+Return one JSON object only:
+{{"covered":true|false,"missing_requirements":["concise missing operation"],
+  "reason":"brief evidence-based explanation","confidence":0.0}}
+"""
+    payload = {
+        "assigned_task": task,
+        "candidate_plan": plan,
+        "current_system_state": state,
+    }
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]

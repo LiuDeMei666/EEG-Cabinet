@@ -9,10 +9,19 @@ from typing import Any
 from .agent import BrainAgent
 from .benchmark import run_suite
 from .config import api_key_from_config, load_config
+from .controlled_benchmark import build_controlled_benchmark
 from .llm import RuleBasedMockClient
 from .output_quality import run_output_quality
 from .rag import TwoStageRAG
 from .reliability import run_reliability_benchmark
+from .reliability_experiment import (
+    DEFAULT_MODEL,
+    METHODS,
+    merge_and_analyze,
+    preflight_acceptance,
+    run_reliability_experiment,
+    write_manifests,
+)
 from .reproduction import default_experiments, run_reproduction
 from .schemas import sanitize
 from .verifier import PrimeMinister
@@ -140,6 +149,49 @@ def command_reliability_benchmark(args) -> int:
     return 0 if summary["verdict_accuracy"] == 1.0 else 1
 
 
+def command_reliability_experiment(args) -> int:
+    if args.write_manifests:
+        _print(write_manifests(args.output, args.suite, args.subjects))
+        return 0
+    if args.merge:
+        report = merge_and_analyze(
+            args.output,
+            expected_per_method=args.expected_per_method,
+            bootstrap_iterations=args.bootstrap_iterations,
+        )
+        accepted, reasons = preflight_acceptance(report)
+        report["preflight_accepted"] = accepted
+        report["preflight_rejection_reasons"] = reasons
+        _print(report)
+        if args.expected_per_method == 20:
+            return 0 if accepted else 2
+        return 0 if report.get("complete") else 2
+    summary = run_reliability_experiment(
+        args.config,
+        args.suite,
+        args.subjects,
+        args.data_root,
+        args.output,
+        model=args.model,
+        revision=args.revision,
+        device=args.device,
+        methods=args.methods,
+        phase=args.phase,
+        manifest_path=args.manifest,
+        shard_index=args.shard_index,
+        num_shards=args.num_shards,
+        max_attempts=args.max_attempts,
+        stop_after=args.stop_after,
+    )
+    _print(summary)
+    return 0
+
+
+def command_build_controlled_benchmark(args) -> int:
+    _print(build_controlled_benchmark(args.config, args.suite, args.output))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="BrainAgent EEG multi-agent MVP")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -219,6 +271,41 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(PROJECT_ROOT / "results" / "eeg_cabinet_reliability_v0.1.json"),
     )
     reliability.set_defaults(function=command_reliability_benchmark)
+
+    formal = subparsers.add_parser(
+        "reliability-experiment",
+        help="Run or merge the resumable Qwen3-8B EEG-Cabinet reliability experiment",
+    )
+    formal.add_argument("--suite", default=str(FULL_SUITE))
+    formal.add_argument("--subjects", default=str(PAPER_SUBJECTS))
+    formal.add_argument("--data-root", default="/home/quanyj/LIUDEMEI/data/raw/brainagent-paper")
+    formal.add_argument("--output", required=True)
+    formal.add_argument("--model", default=DEFAULT_MODEL)
+    formal.add_argument("--revision")
+    formal.add_argument("--device", default="cuda:0")
+    formal.add_argument("--methods", nargs="+", choices=list(METHODS), default=list(METHODS))
+    formal.add_argument("--phase", choices=["preflight", "full"], default="full")
+    formal.add_argument("--manifest")
+    formal.add_argument("--shard-index", type=int, default=0)
+    formal.add_argument("--num-shards", type=int, default=2)
+    formal.add_argument("--max-attempts", type=int, default=2)
+    formal.add_argument("--stop-after", type=int, default=0)
+    formal.add_argument("--write-manifests", action="store_true")
+    formal.add_argument("--merge", action="store_true")
+    formal.add_argument("--expected-per-method", type=int)
+    formal.add_argument("--bootstrap-iterations", type=int, default=2000)
+    formal.set_defaults(function=command_reliability_experiment)
+
+    controlled = subparsers.add_parser(
+        "build-controlled-benchmark",
+        help="Build the frozen 60-clean plus 180-corrupted plan-only benchmark",
+    )
+    controlled.add_argument("--suite", default=str(FULL_SUITE))
+    controlled.add_argument(
+        "--output",
+        default=str(PROJECT_ROOT / "benchmarks" / "controlled_workflows_240.json"),
+    )
+    controlled.set_defaults(function=command_build_controlled_benchmark)
     return parser
 
 

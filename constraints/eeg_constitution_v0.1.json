@@ -291,6 +291,14 @@
       "severity": "soft",
       "checker": "interpretation_scope",
       "description": "Evidence-supported research proxies must remain distinct from clinical diagnosis."
+    },
+    {
+      "constraint_id": "C-SEM-007",
+      "name": "Explicit intent coverage",
+      "category": "semantic",
+      "severity": "conditional",
+      "checker": "intent_coverage",
+      "description": "Every explicit analytical operation in the assigned task must be covered by the candidate plan or an already available result."
     }
   ]
 }

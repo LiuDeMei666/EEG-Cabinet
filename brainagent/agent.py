@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import api_key_from_config, load_config
+from .governance import PlanReviewer
 from .llm import JSONClient, OpenAIJSONClient
 from .prompts import (
     subagent_plan_messages,
@@ -155,6 +156,7 @@ class BrainAgent:
         subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
         prime_minister: PrimeMinister | None = None,
+        plan_reviewer: PlanReviewer | None = None,
     ):
         self.config = config
         if llm_client is None:
@@ -178,6 +180,7 @@ class BrainAgent:
             if governance.get("enabled", False)
             else None
         )
+        self.plan_reviewer = plan_reviewer or self.prime_minister
         self.history: list[dict[str, str]] = []
 
     @classmethod
@@ -191,6 +194,7 @@ class BrainAgent:
         subagent_llm_client: JSONClient | None = None,
         rag: TwoStageRAG | None = None,
         prime_minister: PrimeMinister | None = None,
+        plan_reviewer: PlanReviewer | None = None,
     ) -> "BrainAgent":
         return cls(
             load_config(path, overrides),
@@ -199,6 +203,7 @@ class BrainAgent:
             subagent_llm_client=subagent_llm_client,
             rag=rag,
             prime_minister=prime_minister,
+            plan_reviewer=plan_reviewer,
         )
 
     def _validate_input(self, path: str | Path) -> Path:
@@ -215,19 +220,21 @@ class BrainAgent:
         plan: dict[str, Any],
         state: SharedState,
     ) -> dict[str, Any]:
-        if self.prime_minister is None:
+        if self.plan_reviewer is None:
             return plan
-        review = self.prime_minister.review(agent_name, task, plan, state.summary())
+        review = self.plan_reviewer.review(agent_name, task, plan, state.summary())
         state.record(
             "prime_minister_review",
             agent=agent_name,
             task=task,
+            method=getattr(self.plan_reviewer, "method", "eeg_cabinet"),
+            state_snapshot=state.summary(),
             review=review.to_dict(),
         )
         if review.verdict == "VETO":
             identifiers = sorted({item.constraint_id for item in review.violations})
             raise WorkflowVeto(
-                "Prime Minister vetoed the workflow; violated constraints: "
+                "Pre-execution reviewer vetoed the workflow; violated constraints: "
                 + ", ".join(identifiers)
             )
         return {
@@ -248,7 +255,13 @@ class BrainAgent:
             self.config["llm"]["subagent_model"],
             validate_plan,
         )
-        state.record("subagent_plan", agent=agent_name, task=task, plan=plan)
+        state.record(
+            "subagent_plan",
+            agent=agent_name,
+            task=task,
+            plan=plan,
+            state_snapshot=state.summary(),
+        )
         try:
             plan = self._authorize_plan(agent_name, task, plan, state)
         except WorkflowVeto as exc:
@@ -298,7 +311,14 @@ class BrainAgent:
                     self.config["llm"]["subagent_model"],
                     validate_plan,
                 )
-                state.record("subagent_plan", agent=agent_name, task=task, plan=plan)
+                state.record(
+                    "subagent_plan",
+                    agent=agent_name,
+                    task=task,
+                    plan=plan,
+                    state_snapshot=state.summary(),
+                    runtime_replan=True,
+                )
                 try:
                     plan = self._authorize_plan(agent_name, task, plan, state)
                 except WorkflowVeto as veto:
@@ -342,6 +362,8 @@ class BrainAgent:
         annotation_path: str | Path | None = None,
     ) -> dict[str, Any]:
         started = time.perf_counter()
+        if hasattr(self.llm, "reset_events"):
+            self.llm.reset_events()
         eeg = self._validate_input(eeg_path)
         annotation = self._validate_input(annotation_path) if annotation_path else None
         if not eeg.exists():
@@ -395,6 +417,12 @@ class BrainAgent:
         governance_reviews = [
             item for item in state.trace if item["event"] == "prime_minister_review"
         ]
+        llm_generation = (
+            self.llm.generation_summary()
+            if hasattr(self.llm, "generation_summary")
+            else {"calls": None, "input_tokens": None, "output_tokens": None, "latency_seconds": None}
+        )
+        state.record("llm_generation_summary", summary=llm_generation)
         metrics = {
             "duration_seconds": time.perf_counter() - started,
             "dispatched_agents": len(dispatch["task_queue"]),
@@ -409,6 +437,10 @@ class BrainAgent:
                 item.get("review", {}).get("verdict") == "VETO"
                 for item in governance_reviews
             ),
+            "llm_calls": llm_generation.get("calls"),
+            "input_tokens": llm_generation.get("input_tokens"),
+            "output_tokens": llm_generation.get("output_tokens"),
+            "llm_latency_seconds": llm_generation.get("latency_seconds"),
         }
         result = {
             "response": response,
@@ -418,6 +450,8 @@ class BrainAgent:
             "artifacts": state.artifacts,
             "metrics": metrics,
             "run_id": state.run_id,
+            "run_dir": str(state.run_dir),
+            "llm_generation": llm_generation,
         }
         state.record("run_end", metrics=metrics, response=response)
         state.save_snapshot()

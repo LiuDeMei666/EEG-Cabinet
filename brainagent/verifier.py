@@ -45,6 +45,8 @@ class VerificationResult:
     valid_after_repair: bool
     constitution_version: str
     deferred_checks: list[str] = field(default_factory=list)
+    method: str = "eeg_cabinet"
+    semantic_assessment: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +59,8 @@ class VerificationResult:
             "valid_after_repair": self.valid_after_repair,
             "constitution_version": self.constitution_version,
             "deferred_checks": self.deferred_checks,
+            "method": self.method,
+            "semantic_assessment": self.semantic_assessment,
         }
 
 
@@ -130,11 +134,13 @@ class PrimeMinister:
         task: str,
         plan: dict[str, Any],
         state: dict[str, Any] | None = None,
+        *,
+        allow_repair: bool = True,
     ) -> VerificationResult:
         original = copy.deepcopy(plan.get("plan", []))
         initial = self._initial_state(state or {})
         repaired, violations, actions, deferred = self._evaluate(
-            agent, task, original, initial.copy(), repair=True
+            agent, task, original, initial.copy(), repair=allow_repair
         )
         _, remaining, _, final_deferred = self._evaluate(
             agent, task, repaired, initial.copy(), repair=False
@@ -157,6 +163,7 @@ class PrimeMinister:
             valid_after_repair=valid_after_repair,
             constitution_version=self.constitution.version,
             deferred_checks=sorted(set(deferred + final_deferred)),
+            method="eeg_cabinet" if allow_repair else "rule_verifier",
         )
 
     def _evaluate(

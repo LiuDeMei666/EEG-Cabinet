@@ -114,3 +114,14 @@ than the runtime sampling shortcut.
 
 See [REPRODUCTION.md](REPRODUCTION.md) for model labels, benchmark definitions, resumability, paper-reference metrics, and
 result files.
+
+## Qwen3-8B reliability experiment
+
+The formal EEG-Cabinet experiment uses one FP16 `Qwen/Qwen3-8B` replica per
+V100, five paired governance methods, and exactly 1,000 instances per method.
+It is resumable by `(method, model_revision, task_id, subject_id, seed)` and
+records raw model output, candidate and final plans, state snapshots,
+violations, repairs, tool traces, token counts, latency, seeds, and revision.
+
+See [docs/Qwen3-8B_1000实验运行说明.md](docs/Qwen3-8B_1000实验运行说明.md)
+for the frozen protocol and launcher.

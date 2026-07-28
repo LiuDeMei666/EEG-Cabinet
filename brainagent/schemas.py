@@ -107,6 +107,43 @@ def validate_plan(value: dict[str, Any]) -> dict[str, Any]:
     return {"thought": str(value.get("thought", "")).strip(), "plan": normalized}
 
 
+def validate_critic_decision(value: dict[str, Any]) -> dict[str, Any]:
+    verdict = str(value.get("verdict", "")).strip().upper()
+    if verdict not in {"APPROVE", "AMEND", "VETO"}:
+        raise SchemaError("verdict must be APPROVE, AMEND, or VETO")
+    normalized = validate_plan(
+        {
+            "thought": value.get("critique", ""),
+            "plan": value.get("revised_plan", []),
+        }
+    )
+    if verdict == "APPROVE" and "revised_plan" not in value:
+        raise SchemaError("revised_plan is required even when the plan is approved")
+    return {
+        "verdict": verdict,
+        "critique": str(value.get("critique", "")).strip(),
+        "revised_plan": normalized["plan"],
+    }
+
+
+def validate_intent_coverage(value: dict[str, Any]) -> dict[str, Any]:
+    covered = value.get("covered")
+    if not isinstance(covered, bool):
+        raise SchemaError("covered must be boolean")
+    missing = value.get("missing_requirements", [])
+    if not isinstance(missing, list) or not all(isinstance(item, str) for item in missing):
+        raise SchemaError("missing_requirements must be a list of strings")
+    confidence = value.get("confidence", 0.0)
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+        raise SchemaError("confidence must be numeric")
+    return {
+        "covered": covered,
+        "missing_requirements": [item.strip() for item in missing if item.strip()],
+        "reason": str(value.get("reason", "")).strip(),
+        "confidence": max(0.0, min(1.0, float(confidence))),
+    }
+
+
 def sanitize(value: Any) -> Any:
     if value is None or isinstance(value, (str, bool, int)):
         return value

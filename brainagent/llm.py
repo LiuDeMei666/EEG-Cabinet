@@ -4,12 +4,17 @@ import json
 import os
 import re
 import time
+import hashlib
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
 import torch
-from openai import OpenAI
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+try:
+    from openai import OpenAI
+except ImportError:  # Local-only experiment environments do not require the API SDK.
+    OpenAI = None
 
 from .schemas import extract_json_object
 
@@ -57,6 +62,8 @@ class OpenAIJSONClient:
     ):
         if not api_key:
             raise RuntimeError("DASHSCOPE_API_KEY is required for live BrainAgent execution")
+        if OpenAI is None:
+            raise RuntimeError("The openai package is required for API-backed execution")
         self.client = OpenAI(
             api_key=api_key,
             base_url=base_url,
@@ -110,7 +117,7 @@ class OpenAIJSONClient:
 
 
 class TransformersJSONClient:
-    """Lazy local Hugging Face text-generation client for an offline sub-agent baseline."""
+    """One-process, one-model local JSON backend used by the reliability experiment."""
 
     def __init__(
         self,
@@ -118,19 +125,55 @@ class TransformersJSONClient:
         device: str = "cuda:0",
         max_new_tokens: int = 768,
         retries: int = 2,
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        seed: int = 20260728,
+        enable_thinking: bool = False,
+        revision: str | None = None,
     ):
         self.model_name = model_name
         self.device = device
         self.max_new_tokens = int(max_new_tokens)
         self.retries = int(retries)
+        self.temperature = float(temperature)
+        self.top_p = float(top_p)
+        self.base_seed = int(seed)
+        self.enable_thinking = bool(enable_thinking)
+        self.requested_revision = revision
         self._tokenizer = None
         self._model = None
+        self._source: Path | None = None
+        self._model_revision: str | None = None
+        self.events: list[dict[str, Any]] = []
 
-    def _load(self):
-        if self._model is not None:
-            return
+    def set_run_seed(self, seed: int) -> None:
+        self.base_seed = int(seed)
+
+    def reset_events(self) -> None:
+        self.events.clear()
+
+    @property
+    def model_revision(self) -> str:
+        self._resolve_source()
+        return str(self._model_revision or self.requested_revision or "unknown")
+
+    def generation_summary(self) -> dict[str, Any]:
+        return {
+            "calls": len(self.events),
+            "input_tokens": sum(int(item.get("input_tokens", 0)) for item in self.events),
+            "output_tokens": sum(int(item.get("output_tokens", 0)) for item in self.events),
+            "latency_seconds": sum(float(item.get("latency_seconds", 0.0)) for item in self.events),
+            "events": list(self.events),
+        }
+
+    def _resolve_source(self) -> Path:
+        if self._source is not None:
+            return self._source
         source = Path(self.model_name).expanduser()
-        if not source.exists():
+        if source.exists():
+            source = source.resolve()
+            revision = self.requested_revision or source.name
+        else:
             hub = Path(
                 os.environ.get(
                     "HF_HUB_CACHE",
@@ -139,12 +182,33 @@ class TransformersJSONClient:
                 )
             )
             repository = hub / ("models--" + self.model_name.replace("/", "--"))
-            reference = repository / "refs" / "main"
-            if not reference.exists():
-                raise FileNotFoundError(
-                    f"Local Hugging Face cache is incomplete for {self.model_name}"
-                )
-            source = repository / "snapshots" / reference.read_text(encoding="utf-8").strip()
+            if self.requested_revision:
+                candidate = repository / "snapshots" / self.requested_revision
+                if not candidate.exists():
+                    raise FileNotFoundError(
+                        f"Pinned local revision {self.requested_revision!r} is missing for "
+                        f"{self.model_name}"
+                    )
+                source = candidate
+                revision = self.requested_revision
+            else:
+                reference = repository / "refs" / "main"
+                if not reference.exists():
+                    raise FileNotFoundError(
+                        f"Local Hugging Face cache is incomplete for {self.model_name}"
+                    )
+                revision = reference.read_text(encoding="utf-8").strip()
+                source = repository / "snapshots" / revision
+        if not source.exists():
+            raise FileNotFoundError(f"Resolved model snapshot does not exist: {source}")
+        self._source = source
+        self._model_revision = revision
+        return source
+
+    def _load(self):
+        if self._model is not None:
+            return
+        source = self._resolve_source()
         tokenizer = AutoTokenizer.from_pretrained(str(source), local_files_only=True)
         dtype = torch.float16 if self.device.startswith("cuda") else torch.float32
         model = AutoModelForCausalLM.from_pretrained(
@@ -162,34 +226,101 @@ class TransformersJSONClient:
         self._tokenizer = tokenizer
         self._model = model
 
+    def _seed_for(self, messages: list[dict[str, str]], attempt: int) -> int:
+        payload = json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(
+            f"{self.base_seed}|{attempt}|{payload}".encode("utf-8")
+        ).digest()
+        return int.from_bytes(digest[:8], "big") % (2**31 - 1)
+
     def generate(self, messages: list[dict[str, str]], model: str, validator: Validator) -> dict[str, Any]:
         self._load()
         working = [dict(item) for item in messages]
         last_error: Exception | None = None
-        for _ in range(self.retries + 1):
-            prompt = self._tokenizer.apply_chat_template(
-                working,
-                tokenize=False,
-                add_generation_prompt=True,
-            )
+        call_started = time.perf_counter()
+        attempts: list[dict[str, Any]] = []
+        input_tokens = 0
+        output_tokens = 0
+        for attempt in range(self.retries + 1):
+            template_kwargs = {
+                "tokenize": False,
+                "add_generation_prompt": True,
+            }
+            if "qwen" in self.model_name.lower():
+                template_kwargs["enable_thinking"] = self.enable_thinking
+            try:
+                prompt = self._tokenizer.apply_chat_template(working, **template_kwargs)
+            except TypeError:
+                template_kwargs.pop("enable_thinking", None)
+                prompt = self._tokenizer.apply_chat_template(working, **template_kwargs)
             encoded = self._tokenizer(prompt, return_tensors="pt").to(self.device)
+            input_tokens = int(encoded["input_ids"].shape[1])
+            call_seed = self._seed_for(messages, attempt)
+            generator = torch.Generator(device=self.device)
+            generator.manual_seed(call_seed)
+            generation_kwargs: dict[str, Any] = {
+                "max_new_tokens": self.max_new_tokens,
+                "do_sample": self.temperature > 0,
+                "pad_token_id": self._tokenizer.pad_token_id,
+                "eos_token_id": self._tokenizer.eos_token_id,
+                "generator": generator,
+            }
+            if self.temperature > 0:
+                generation_kwargs["temperature"] = self.temperature
+                generation_kwargs["top_p"] = self.top_p
+            attempt_started = time.perf_counter()
             with torch.inference_mode():
                 generated = self._model.generate(
                     **encoded,
-                    max_new_tokens=self.max_new_tokens,
-                    do_sample=False,
-                    pad_token_id=self._tokenizer.pad_token_id,
-                    eos_token_id=self._tokenizer.eos_token_id,
+                    **generation_kwargs,
                 )
+            generated_tokens = int(generated.shape[1] - encoded["input_ids"].shape[1])
+            output_tokens += generated_tokens
             continuation = self._tokenizer.decode(
                 generated[0, encoded["input_ids"].shape[1] :],
                 skip_special_tokens=True,
             )
             content = continuation.strip()
             try:
-                return _extract_validated_json(content, validator)
+                value = _extract_validated_json(content, validator)
+                attempts.append(
+                    {
+                        "attempt": attempt + 1,
+                        "seed": call_seed,
+                        "output_tokens": generated_tokens,
+                        "latency_seconds": time.perf_counter() - attempt_started,
+                        "raw_output": content,
+                        "validation_error": None,
+                    }
+                )
+                self.events.append(
+                    {
+                        "model": self.model_name,
+                        "model_revision": self.model_revision,
+                        "base_seed": self.base_seed,
+                        "temperature": self.temperature,
+                        "top_p": self.top_p,
+                        "max_new_tokens": self.max_new_tokens,
+                        "thinking": self.enable_thinking,
+                        "input_tokens": input_tokens,
+                        "output_tokens": output_tokens,
+                        "latency_seconds": time.perf_counter() - call_started,
+                        "attempts": attempts,
+                    }
+                )
+                return value
             except Exception as exc:
                 last_error = ValueError(f"{exc}; output_prefix={content[:200]!r}")
+                attempts.append(
+                    {
+                        "attempt": attempt + 1,
+                        "seed": call_seed,
+                        "output_tokens": generated_tokens,
+                        "latency_seconds": time.perf_counter() - attempt_started,
+                        "raw_output": content,
+                        "validation_error": str(exc),
+                    }
+                )
                 working.append(
                     {
                         "role": "user",
@@ -199,6 +330,22 @@ class TransformersJSONClient:
                         ),
                     }
                 )
+        self.events.append(
+            {
+                "model": self.model_name,
+                "model_revision": self.model_revision,
+                "base_seed": self.base_seed,
+                "temperature": self.temperature,
+                "top_p": self.top_p,
+                "max_new_tokens": self.max_new_tokens,
+                "thinking": self.enable_thinking,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "latency_seconds": time.perf_counter() - call_started,
+                "attempts": attempts,
+                "failed": True,
+            }
+        )
         raise RuntimeError(f"Local model failed JSON validation after retries: {last_error}")
 
 
