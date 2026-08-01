@@ -10,7 +10,7 @@ from typing import Any
 
 from .config import load_config
 from .governance import METHODS, build_plan_reviewer
-from .llm import RuleBasedMockClient, TransformersJSONClient
+from .llm import RuleBasedMockClient, create_experiment_json_client
 from .prompts import subagent_plan_messages, supervisor_dispatch_messages
 from .registry import registry
 from .schemas import validate_dispatch, validate_plan
@@ -205,6 +205,12 @@ def run_controlled_plan_experiment(
     model: str = "Qwen/Qwen3-8B",
     revision: str | None = None,
     device: str = "cuda:0",
+    backend: str = "transformers",
+    vllm_base_url: str = "http://127.0.0.1:8001/v1",
+    vllm_api_key: str = "EMPTY",
+    vllm_model: str | None = None,
+    vllm_timeout: int = 120,
+    vllm_response_format: bool = True,
     methods: list[str] | None = None,
     shard_index: int = 0,
     num_shards: int = 2,
@@ -232,16 +238,22 @@ def run_controlled_plan_experiment(
         config_path,
         {"llm": {"supervisor_model": model, "subagent_model": model, "json_retries": 1}},
     )
-    client = TransformersJSONClient(
-        model,
+    client = create_experiment_json_client(
+        backend=backend,
+        model=model,
+        revision=revision,
         device=device,
+        vllm_base_url=vllm_base_url,
+        vllm_api_key=vllm_api_key,
+        vllm_model=vllm_model,
+        vllm_timeout=vllm_timeout,
+        vllm_response_format=vllm_response_format,
         max_new_tokens=768,
         retries=1,
         temperature=0.2,
         top_p=1.0,
         seed=20260728,
         enable_thinking=False,
-        revision=revision,
     )
     model_revision = client.model_revision
     for case in cases:
@@ -257,8 +269,11 @@ def run_controlled_plan_experiment(
             started = time.perf_counter()
             base = {
                 "method": method,
+                "backend": getattr(client, "backend", backend),
                 "model": model,
+                "served_model": client.model_name,
                 "model_revision": model_revision,
+                "source_revision": getattr(client, "requested_revision", None),
                 "case_id": case["id"],
                 "task_id": case["task_id"],
                 "difficulty": case["difficulty"],

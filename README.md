@@ -125,3 +125,7 @@ violations, repairs, tool traces, token counts, latency, seeds, and revision.
 
 See [docs/Qwen3-8B_1000实验运行说明.md](docs/Qwen3-8B_1000实验运行说明.md)
 for the frozen protocol and launcher.
+
+The formal experiment commands also support an optional OpenAI-compatible
+vLLM backend. See [docs/vllm_backend.md](docs/vllm_backend.md) for the server
+command, smoke-test example, and result-isolation requirements.

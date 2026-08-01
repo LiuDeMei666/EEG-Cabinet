@@ -51,6 +51,24 @@ class JSONClient(Protocol):
     def generate(self, messages: list[dict[str, str]], model: str, validator: Validator) -> dict[str, Any]: ...
 
 
+class ExperimentJSONClient(JSONClient, Protocol):
+    model_name: str
+    temperature: float
+    top_p: float
+    max_new_tokens: int
+    enable_thinking: bool
+    backend: str
+
+    def set_run_seed(self, seed: int) -> None: ...
+
+    def reset_events(self) -> None: ...
+
+    @property
+    def model_revision(self) -> str: ...
+
+    def generation_summary(self) -> dict[str, Any]: ...
+
+
 class OpenAIJSONClient:
     def __init__(
         self,
@@ -140,6 +158,7 @@ class TransformersJSONClient:
         self.base_seed = int(seed)
         self.enable_thinking = bool(enable_thinking)
         self.requested_revision = revision
+        self.backend = "transformers"
         self._tokenizer = None
         self._model = None
         self._source: Path | None = None
@@ -347,6 +366,471 @@ class TransformersJSONClient:
             }
         )
         raise RuntimeError(f"Local model failed JSON validation after retries: {last_error}")
+
+
+class VLLMOpenAIJSONClient:
+    """OpenAI-compatible vLLM backend for the reliability experiment.
+
+    This client mirrors the bookkeeping surface of TransformersJSONClient so
+    existing experiment records remain comparable.
+    """
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        served_model: str | None = None,
+        base_url: str = "http://127.0.0.1:8001/v1",
+        api_key: str = "EMPTY",
+        timeout: int = 120,
+        max_new_tokens: int = 768,
+        retries: int = 2,
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        seed: int = 20260728,
+        enable_thinking: bool = False,
+        revision: str | None = None,
+        response_format: bool = True,
+        user_agent: str = "EEG-Cabinet/vLLM",
+    ) -> None:
+        if OpenAI is None:
+            raise RuntimeError("The openai package is required for vLLM-backed execution")
+        self.model_name = served_model or model_name
+        self.requested_model = model_name
+        self.base_url = base_url.rstrip("/")
+        self.timeout = int(timeout)
+        self.max_new_tokens = int(max_new_tokens)
+        self.retries = int(retries)
+        self.temperature = float(temperature)
+        self.top_p = float(top_p)
+        self.base_seed = int(seed)
+        self.enable_thinking = bool(enable_thinking)
+        self.requested_revision = revision
+        self.response_format = bool(response_format)
+        self.backend = "vllm"
+        self.events: list[dict[str, Any]] = []
+        self.client = OpenAI(
+            api_key=api_key or "EMPTY",
+            base_url=self.base_url,
+            default_headers={"User-Agent": user_agent},
+        )
+
+    def set_run_seed(self, seed: int) -> None:
+        self.base_seed = int(seed)
+
+    def reset_events(self) -> None:
+        self.events.clear()
+
+    @property
+    def model_revision(self) -> str:
+        if self.requested_revision:
+            return f"vllm:{self.requested_revision}"
+        return f"vllm:{self.model_name}@{self.base_url}"
+
+    def generation_summary(self) -> dict[str, Any]:
+        return {
+            "calls": len(self.events),
+            "input_tokens": sum(int(item.get("input_tokens", 0) or 0) for item in self.events),
+            "output_tokens": sum(int(item.get("output_tokens", 0) or 0) for item in self.events),
+            "latency_seconds": sum(float(item.get("latency_seconds", 0.0) or 0.0) for item in self.events),
+            "events": list(self.events),
+        }
+
+    def _seed_for(self, messages: list[dict[str, str]], attempt: int) -> int:
+        payload = json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(
+            f"{self.base_seed}|{attempt}|{payload}".encode("utf-8")
+        ).digest()
+        return int.from_bytes(digest[:8], "big") % (2**31 - 1)
+
+    @staticmethod
+    def _usage_value(usage: Any, name: str) -> int:
+        if usage is None:
+            return 0
+        if isinstance(usage, dict):
+            return int(usage.get(name, 0) or 0)
+        return int(getattr(usage, name, 0) or 0)
+
+    @staticmethod
+    def _is_transient(exc: Exception) -> bool:
+        status = getattr(exc, "status_code", None)
+        transient = status in {408, 409, 429} or (
+            isinstance(status, int) and status >= 500
+        )
+        return transient or type(exc).__name__ in {
+            "APIConnectionError",
+            "APITimeoutError",
+            "InternalServerError",
+            "RateLimitError",
+        }
+
+    @staticmethod
+    def _looks_like_response_format_error(exc: Exception) -> bool:
+        message = str(exc).lower()
+        return "response_format" in message and (
+            "unsupported" in message
+            or "not support" in message
+            or "extra inputs" in message
+            or "unknown" in message
+            or getattr(exc, "status_code", None) in {400, 422}
+        )
+
+    def _request(self, working: list[dict[str, str]], call_seed: int, use_response_format: bool):
+        extra_body: dict[str, Any] = {
+            "seed": call_seed,
+            "chat_template_kwargs": {"enable_thinking": self.enable_thinking},
+        }
+        kwargs: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": working,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "max_tokens": self.max_new_tokens,
+            "timeout": self.timeout,
+            "extra_body": extra_body,
+        }
+        if use_response_format:
+            kwargs["response_format"] = {"type": "json_object"}
+        return self.client.chat.completions.create(**kwargs)
+
+    def generate(self, messages: list[dict[str, str]], model: str, validator: Validator) -> dict[str, Any]:
+        working = [dict(item) for item in messages]
+        last_error: Exception | None = None
+        call_started = time.perf_counter()
+        attempts: list[dict[str, Any]] = []
+        input_tokens = 0
+        output_tokens = 0
+        use_response_format = self.response_format
+        for attempt in range(self.retries + 1):
+            call_seed = self._seed_for(messages, attempt)
+            attempt_started = time.perf_counter()
+            try:
+                completion = self._request(working, call_seed, use_response_format)
+            except Exception as exc:
+                if use_response_format and self._looks_like_response_format_error(exc):
+                    use_response_format = False
+                    try:
+                        completion = self._request(working, call_seed, use_response_format)
+                    except Exception as retry_exc:
+                        last_error = retry_exc
+                        if not self._is_transient(retry_exc) or attempt >= self.retries:
+                            raise
+                        time.sleep(min(8.0, 0.75 * (2**attempt)))
+                        continue
+                else:
+                    last_error = exc
+                    if not self._is_transient(exc) or attempt >= self.retries:
+                        raise
+                    time.sleep(min(8.0, 0.75 * (2**attempt)))
+                    continue
+            content = completion.choices[0].message.content or ""
+            usage = getattr(completion, "usage", None)
+            input_tokens = self._usage_value(usage, "prompt_tokens")
+            generated_tokens = self._usage_value(usage, "completion_tokens")
+            output_tokens += generated_tokens
+            try:
+                value = _extract_validated_json(content, validator)
+                attempts.append(
+                    {
+                        "attempt": attempt + 1,
+                        "seed": call_seed,
+                        "output_tokens": generated_tokens,
+                        "latency_seconds": time.perf_counter() - attempt_started,
+                        "raw_output": content,
+                        "validation_error": None,
+                        "response_format": use_response_format,
+                    }
+                )
+                self.events.append(
+                    {
+                        "backend": self.backend,
+                        "model": self.model_name,
+                        "requested_model": self.requested_model,
+                        "model_revision": self.model_revision,
+                        "source_revision": self.requested_revision,
+                        "base_url": self.base_url,
+                        "base_seed": self.base_seed,
+                        "temperature": self.temperature,
+                        "top_p": self.top_p,
+                        "max_new_tokens": self.max_new_tokens,
+                        "thinking": self.enable_thinking,
+                        "input_tokens": input_tokens,
+                        "output_tokens": output_tokens,
+                        "latency_seconds": time.perf_counter() - call_started,
+                        "attempts": attempts,
+                    }
+                )
+                return value
+            except Exception as exc:
+                last_error = ValueError(f"{exc}; output_prefix={content[:200]!r}")
+                attempts.append(
+                    {
+                        "attempt": attempt + 1,
+                        "seed": call_seed,
+                        "output_tokens": generated_tokens,
+                        "latency_seconds": time.perf_counter() - attempt_started,
+                        "raw_output": content,
+                        "validation_error": str(exc),
+                        "response_format": use_response_format,
+                    }
+                )
+                working.extend(
+                    [
+                        {"role": "assistant", "content": content},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Your previous output failed validation: {exc}. "
+                                "Return the requested corrected JSON object only; do not echo the input."
+                            ),
+                        },
+                    ]
+                )
+        self.events.append(
+            {
+                "backend": self.backend,
+                "model": self.model_name,
+                "requested_model": self.requested_model,
+                "model_revision": self.model_revision,
+                "source_revision": self.requested_revision,
+                "base_url": self.base_url,
+                "base_seed": self.base_seed,
+                "temperature": self.temperature,
+                "top_p": self.top_p,
+                "max_new_tokens": self.max_new_tokens,
+                "thinking": self.enable_thinking,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "latency_seconds": time.perf_counter() - call_started,
+                "attempts": attempts,
+                "failed": True,
+            }
+        )
+        raise RuntimeError(f"vLLM model failed JSON validation after retries: {last_error}")
+
+
+class NVIDIAOpenAIJSONClient(VLLMOpenAIJSONClient):
+    """NVIDIA Build OpenAI-compatible client with experiment bookkeeping.
+
+    NVIDIA Build accepts the standard chat-completions surface but does not
+    accept vLLM-specific ``extra_body`` parameters. The class deliberately
+    inherits validation, retry, seed bookkeeping, and event recording from the
+    local vLLM client while sending only portable OpenAI-compatible fields.
+    """
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        served_model: str | None = None,
+        base_url: str = "https://integrate.api.nvidia.com/v1",
+        api_key: str | None = None,
+        timeout: int = 120,
+        max_new_tokens: int = 768,
+        retries: int = 2,
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        seed: int = 20260728,
+        revision: str | None = None,
+        response_format: bool = True,
+    ) -> None:
+        resolved_key = api_key or os.environ.get("NVIDIA_API_KEY", "")
+        if not resolved_key:
+            raise RuntimeError(
+                "NVIDIA_API_KEY or --nvidia-api-key is required for NVIDIA Build execution"
+            )
+        super().__init__(
+            model_name,
+            served_model=served_model,
+            base_url=base_url,
+            api_key=resolved_key,
+            timeout=timeout,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            enable_thinking=False,
+            revision=revision,
+            response_format=response_format,
+            user_agent="EEG-Cabinet/NVIDIA-Build",
+        )
+        self.backend = "nvidia"
+
+    @property
+    def model_revision(self) -> str:
+        if self.requested_revision:
+            return f"nvidia:{self.requested_revision}"
+        return f"nvidia:{self.model_name}@{self.base_url}"
+
+    def _request(self, working: list[dict[str, str]], call_seed: int, use_response_format: bool):
+        kwargs: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": working,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "max_tokens": self.max_new_tokens,
+            "timeout": self.timeout,
+        }
+        if use_response_format:
+            kwargs["response_format"] = {"type": "json_object"}
+        return self.client.chat.completions.create(**kwargs)
+
+
+class SiliconFlowOpenAIJSONClient(VLLMOpenAIJSONClient):
+    """SiliconFlow's OpenAI-compatible API client for experiment roles.
+
+    Qwen3 enables thinking by default on SiliconFlow. Agent plans and reviews
+    require compact structured output instead, so this backend sends the
+    provider-specific ``enable_thinking`` flag on every request.
+    """
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        served_model: str | None = None,
+        base_url: str = "https://api.siliconflow.cn/v1",
+        api_key: str | None = None,
+        timeout: int = 120,
+        max_new_tokens: int = 768,
+        retries: int = 2,
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        seed: int = 20260728,
+        enable_thinking: bool = False,
+        revision: str | None = None,
+        response_format: bool = True,
+    ) -> None:
+        resolved_key = api_key or os.environ.get("SILICONFLOW_API_KEY", "")
+        if not resolved_key:
+            raise RuntimeError(
+                "SILICONFLOW_API_KEY or --siliconflow-api-key is required for SiliconFlow execution"
+            )
+        super().__init__(
+            model_name,
+            served_model=served_model,
+            base_url=base_url,
+            api_key=resolved_key,
+            timeout=timeout,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            enable_thinking=enable_thinking,
+            revision=revision,
+            response_format=response_format,
+            user_agent="EEG-Cabinet/SiliconFlow",
+        )
+        self.backend = "siliconflow"
+
+    @property
+    def model_revision(self) -> str:
+        if self.requested_revision:
+            return f"siliconflow:{self.requested_revision}"
+        return f"siliconflow:{self.model_name}@{self.base_url}"
+
+    def _request(self, working: list[dict[str, str]], call_seed: int, use_response_format: bool):
+        kwargs: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": working,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "max_tokens": self.max_new_tokens,
+            "timeout": self.timeout,
+            "extra_body": {"enable_thinking": self.enable_thinking},
+        }
+        if use_response_format:
+            kwargs["response_format"] = {"type": "json_object"}
+        return self.client.chat.completions.create(**kwargs)
+
+def create_experiment_json_client(
+    *,
+    backend: str,
+    model: str,
+    revision: str | None = None,
+    device: str = "cuda:0",
+    vllm_base_url: str = "http://127.0.0.1:8001/v1",
+    vllm_api_key: str = "EMPTY",
+    vllm_model: str | None = None,
+    vllm_timeout: int = 120,
+    vllm_response_format: bool = True,
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1",
+    nvidia_api_key: str | None = None,
+    nvidia_model: str | None = None,
+    nvidia_timeout: int = 120,
+    siliconflow_base_url: str = "https://api.siliconflow.cn/v1",
+    siliconflow_api_key: str | None = None,
+    siliconflow_model: str | None = None,
+    siliconflow_timeout: int = 120,
+    max_new_tokens: int = 768,
+    retries: int = 1,
+    temperature: float = 0.2,
+    top_p: float = 1.0,
+    seed: int = 20260728,
+    enable_thinking: bool = False,
+) -> ExperimentJSONClient:
+    if backend == "transformers":
+        return TransformersJSONClient(
+            model,
+            device=device,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            enable_thinking=enable_thinking,
+            revision=revision,
+        )
+    if backend == "vllm":
+        return VLLMOpenAIJSONClient(
+            model,
+            served_model=vllm_model,
+            base_url=vllm_base_url,
+            api_key=vllm_api_key,
+            timeout=vllm_timeout,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            enable_thinking=enable_thinking,
+            revision=revision,
+            response_format=vllm_response_format,
+        )
+    if backend == "nvidia":
+        return NVIDIAOpenAIJSONClient(
+            model,
+            served_model=nvidia_model,
+            base_url=nvidia_base_url,
+            api_key=nvidia_api_key,
+            timeout=nvidia_timeout,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            revision=revision,
+            response_format=vllm_response_format,
+        )
+    if backend == "siliconflow":
+        return SiliconFlowOpenAIJSONClient(
+            model,
+            served_model=siliconflow_model,
+            base_url=siliconflow_base_url,
+            api_key=siliconflow_api_key,
+            timeout=siliconflow_timeout,
+            max_new_tokens=max_new_tokens,
+            retries=retries,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            enable_thinking=enable_thinking,
+            revision=revision,
+            response_format=vllm_response_format,
+        )
+    raise ValueError(f"Unknown LLM backend: {backend!r}")
 
 
 class RuleBasedMockClient:

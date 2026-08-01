@@ -5,7 +5,14 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from brainagent.llm import OpenAIJSONClient, _extract_validated_json
+from brainagent.llm import (
+    NVIDIAOpenAIJSONClient,
+    SiliconFlowOpenAIJSONClient,
+    OpenAIJSONClient,
+    VLLMOpenAIJSONClient,
+    _extract_validated_json,
+    create_experiment_json_client,
+)
 from brainagent.rag import TwoStageRAG
 
 
@@ -37,6 +44,106 @@ def test_json_extraction_skips_unvalidated_prefix_object():
     assert value == {"plan": []}
 
 
+def test_vllm_json_client_records_generation_and_disables_thinking(monkeypatch):
+    client = VLLMOpenAIJSONClient(
+        "Qwen/Qwen3-8B",
+        revision="pinned-revision",
+        retries=0,
+        seed=17,
+        enable_thinking=False,
+    )
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))],
+            usage=SimpleNamespace(prompt_tokens=11, completion_tokens=4),
+        )
+
+    monkeypatch.setattr(client.client.chat.completions, "create", create)
+    value = client.generate(
+        [{"role": "user", "content": "x"}],
+        "ignored-by-served-model",
+        lambda item: item,
+    )
+
+    assert value == {"ok": True}
+    assert requests[0]["model"] == "Qwen/Qwen3-8B"
+    assert requests[0]["response_format"] == {"type": "json_object"}
+    assert requests[0]["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
+    assert isinstance(requests[0]["extra_body"]["seed"], int)
+    assert client.model_revision == "vllm:pinned-revision"
+    assert client.generation_summary()["input_tokens"] == 11
+    assert client.generation_summary()["output_tokens"] == 4
+    assert client.events[0]["backend"] == "vllm"
+
+
+def test_vllm_client_falls_back_when_response_format_is_unsupported(monkeypatch):
+    client = VLLMOpenAIJSONClient("served-model", retries=0)
+    requests = []
+
+    class UnsupportedResponseFormat(Exception):
+        status_code = 400
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        if "response_format" in kwargs:
+            raise UnsupportedResponseFormat("response_format is unsupported")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))],
+            usage=None,
+        )
+
+    monkeypatch.setattr(client.client.chat.completions, "create", create)
+    assert client.generate(
+        [{"role": "user", "content": "x"}],
+        "served-model",
+        lambda item: item,
+    ) == {"ok": True}
+    assert len(requests) == 2
+    assert "response_format" not in requests[1]
+
+
+def test_experiment_client_factory_preserves_transformers_default():
+    client = create_experiment_json_client(
+        backend="transformers",
+        model="Qwen/Qwen3-8B",
+    )
+    assert client.backend == "transformers"
+
+
+def test_nvidia_client_uses_portable_openai_fields(monkeypatch):
+    client = NVIDIAOpenAIJSONClient(
+        "openai/gpt-oss-120b",
+        api_key="test-key",
+        revision="nvidia-pinned",
+        retries=0,
+    )
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))],
+            usage=SimpleNamespace(prompt_tokens=8, completion_tokens=3),
+        )
+
+    monkeypatch.setattr(client.client.chat.completions, "create", create)
+    value = client.generate(
+        [{"role": "user", "content": "x"}],
+        "ignored-by-served-model",
+        lambda item: item,
+    )
+
+    assert value == {"ok": True}
+    assert client.backend == "nvidia"
+    assert client.model_revision == "nvidia:nvidia-pinned"
+    assert requests[0]["model"] == "openai/gpt-oss-120b"
+    assert requests[0]["response_format"] == {"type": "json_object"}
+    assert "extra_body" not in requests[0]
+
+
 class DummyTokenizer:
     def __call__(self, pairs, **kwargs):
         count = len(pairs)
@@ -47,6 +154,27 @@ class DummyCross:
     def __call__(self, **kwargs):
         count = kwargs["input_ids"].shape[0]
         return SimpleNamespace(logits=torch.linspace(2.0, -2.0, count).reshape(-1, 1))
+
+
+def test_siliconflow_client_disables_thinking_with_extra_body(monkeypatch):
+    client = SiliconFlowOpenAIJSONClient(
+        "Qwen/Qwen3-8B", api_key="test-key", revision="siliconflow-pinned", retries=0, enable_thinking=False
+    )
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))],
+            usage=SimpleNamespace(prompt_tokens=5, completion_tokens=4),
+        )
+
+    monkeypatch.setattr(client.client.chat.completions, "create", create)
+    assert client.generate([ {"role": "user", "content": "x"} ], "ignored", lambda item: item) == {"ok": True}
+    assert client.backend == "siliconflow"
+    assert client.model_revision == "siliconflow:siliconflow-pinned"
+    assert requests[0]["model"] == "Qwen/Qwen3-8B"
+    assert requests[0]["extra_body"]["enable_thinking"] is False
 
 
 def test_two_stage_rag_namespace_and_reranking(test_config, tmp_path, monkeypatch):

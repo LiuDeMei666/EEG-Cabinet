@@ -16,7 +16,7 @@ from .agent import BrainAgent
 from .benchmark import evaluate_result
 from .config import load_config
 from .governance import METHODS, build_plan_reviewer
-from .llm import TransformersJSONClient
+from .llm import ExperimentJSONClient, create_experiment_json_client
 from .rag import TwoStageRAG
 from .schemas import sanitize
 from .verifier import PrimeMinister
@@ -182,6 +182,55 @@ def _append_jsonl(path: Path, record: dict[str, Any]) -> None:
         os.fsync(handle.fileno())
 
 
+def _combined_model_revision(
+    supervisor_client: ExperimentJSONClient,
+    subagent_client: ExperimentJSONClient,
+) -> str:
+    if supervisor_client is subagent_client:
+        return supervisor_client.model_revision
+    return (
+        f"supervisor={supervisor_client.model_revision}"
+        f"|subagent={subagent_client.model_revision}"
+    )
+
+
+def _combined_generation_summary(
+    supervisor_client: ExperimentJSONClient,
+    subagent_client: ExperimentJSONClient,
+) -> dict[str, Any]:
+    if supervisor_client is subagent_client:
+        return supervisor_client.generation_summary()
+    events: list[dict[str, Any]] = []
+    for role, client in (
+        ("supervisor_prime_minister", supervisor_client),
+        ("subagent", subagent_client),
+    ):
+        summary = client.generation_summary()
+        for event in summary.get("events", []):
+            events.append({"role": role, **event})
+    return {
+        "calls": len(events),
+        "input_tokens": sum(int(item.get("input_tokens", 0) or 0) for item in events),
+        "output_tokens": sum(int(item.get("output_tokens", 0) or 0) for item in events),
+        "latency_seconds": sum(
+            float(item.get("latency_seconds", 0.0) or 0.0) for item in events
+        ),
+        "events": events,
+    }
+
+
+def _reset_clients(
+    supervisor_client: ExperimentJSONClient,
+    subagent_client: ExperimentJSONClient,
+    seed: int,
+) -> None:
+    supervisor_client.reset_events()
+    supervisor_client.set_run_seed(seed)
+    if subagent_client is not supervisor_client:
+        subagent_client.reset_events()
+        subagent_client.set_run_seed(seed)
+
+
 def _review_records(result: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         item
@@ -238,23 +287,24 @@ def _plan_validity(
 
 def _build_agent(
     config: dict[str, Any],
-    client: TransformersJSONClient,
+    supervisor_client: ExperimentJSONClient,
+    subagent_client: ExperimentJSONClient,
     rag: TwoStageRAG,
     method: str,
 ) -> tuple[BrainAgent, PrimeMinister]:
     verifier = PrimeMinister.from_config(config)
     reviewer = build_plan_reviewer(
         method,
-        client=client,
-        model=config["llm"]["subagent_model"],
+        client=supervisor_client,
+        model=config["llm"]["supervisor_model"],
         verifier=verifier,
     )
     return (
         BrainAgent(
             config,
-            llm_client=client,
-            supervisor_llm_client=client,
-            subagent_llm_client=client,
+            llm_client=supervisor_client,
+            supervisor_llm_client=supervisor_client,
+            subagent_llm_client=subagent_client,
             rag=rag,
             prime_minister=verifier,
             plan_reviewer=reviewer,
@@ -266,7 +316,8 @@ def _build_agent(
 def _run_one(
     *,
     config: dict[str, Any],
-    client: TransformersJSONClient,
+    supervisor_client: ExperimentJSONClient,
+    subagent_client: ExperimentJSONClient,
     rag: TwoStageRAG,
     method: str,
     task: dict[str, Any],
@@ -282,8 +333,16 @@ def _run_one(
     seed = int(task["_manifest_seed"])
     base = {
         "method": method,
-        "model": client.model_name,
-        "model_revision": client.model_revision,
+        "backend": getattr(supervisor_client, "backend", "transformers"),
+        "model": supervisor_client.model_name,
+        "model_revision": _combined_model_revision(supervisor_client, subagent_client),
+        "source_revision": getattr(supervisor_client, "requested_revision", None),
+        "supervisor_backend": getattr(supervisor_client, "backend", "transformers"),
+        "supervisor_model": supervisor_client.model_name,
+        "supervisor_revision": supervisor_client.model_revision,
+        "subagent_backend": getattr(subagent_client, "backend", "transformers"),
+        "subagent_model": subagent_client.model_name,
+        "subagent_revision": subagent_client.model_revision,
         "task_id": task["id"],
         "difficulty": task["difficulty"],
         "subject_id": subject["id"],
@@ -295,20 +354,21 @@ def _run_one(
         "query": query,
         "eeg_path": str(eeg),
         "annotation_path": str(annotation),
-        "temperature": client.temperature,
-        "top_p": client.top_p,
-        "max_new_tokens": client.max_new_tokens,
-        "thinking": client.enable_thinking,
+        "temperature": supervisor_client.temperature,
+        "top_p": supervisor_client.top_p,
+        "max_new_tokens": supervisor_client.max_new_tokens,
+        "thinking": supervisor_client.enable_thinking,
     }
     base["primary_key"] = primary_key_text(base)
     started = time.perf_counter()
-    client.reset_events()
+    _reset_clients(supervisor_client, subagent_client, seed)
     try:
         missing = [str(path) for path in (eeg, annotation) if not path.exists()]
         if missing:
             raise FileNotFoundError(f"Missing paper data: {missing}")
-        client.set_run_seed(seed)
-        agent, verifier = _build_agent(config, client, rag, method)
+        agent, verifier = _build_agent(
+            config, supervisor_client, subagent_client, rag, method
+        )
         result = agent.run(query, eeg, annotation)
         evaluation = evaluate_result(task, result)
         reviews = _review_records(result)
@@ -343,7 +403,7 @@ def _run_one(
         semantic_candidate_valid = all(
             bool(item.get("covered")) for item in semantic_assessments
         ) if semantic_assessments else True
-        llm = result.get("llm_generation", {})
+        llm = _combined_generation_summary(supervisor_client, subagent_client)
         json_failures = sum(
             bool(event.get("failed"))
             for event in llm.get("events", [])
@@ -435,7 +495,9 @@ def _run_one(
             "output_tokens": None,
             "llm_calls": None,
             "llm_latency_seconds": None,
-            "llm_generation_events": client.generation_summary().get("events", []),
+            "llm_generation_events": _combined_generation_summary(
+                supervisor_client, subagent_client
+            ).get("events", []),
             "latency_seconds": time.perf_counter() - started,
             "wall_seconds": time.perf_counter() - started,
             "run_id": None,
@@ -481,6 +543,23 @@ def run_reliability_experiment(
     model: str = DEFAULT_MODEL,
     revision: str | None = None,
     device: str = "cuda:0",
+    backend: str = "transformers",
+    vllm_base_url: str = "http://127.0.0.1:8001/v1",
+    vllm_api_key: str = "EMPTY",
+    vllm_model: str | None = None,
+    vllm_timeout: int = 120,
+    vllm_response_format: bool = True,
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1",
+    nvidia_api_key: str | None = None,
+    nvidia_model: str | None = None,
+    nvidia_timeout: int = 120,
+    siliconflow_base_url: str = "https://api.siliconflow.cn/v1",
+    siliconflow_api_key: str | None = None,
+    siliconflow_model: str | None = None,
+    siliconflow_timeout: int = 120,
+    supervisor_model: str | None = None,
+    supervisor_revision: str | None = None,
+    supervisor_backend: str | None = None,
     methods: list[str] | None = None,
     phase: str = "full",
     manifest_path: str | Path | None = None,
@@ -516,11 +595,13 @@ def run_reliability_experiment(
     output.mkdir(parents=True, exist_ok=True)
     records_path = output / f"records-gpu{shard_index}.jsonl"
     latest, attempts = _load_attempts(records_path)
+    resolved_supervisor_model = supervisor_model or model
+    resolved_supervisor_backend = supervisor_backend or backend
     config = load_config(
         config_path,
         {
             "llm": {
-                "supervisor_model": model,
+                "supervisor_model": resolved_supervisor_model,
                 "subagent_model": model,
                 "json_retries": 1,
             },
@@ -530,19 +611,67 @@ def run_reliability_experiment(
             },
         },
     )
-    client = TransformersJSONClient(
-        model,
+    client = create_experiment_json_client(
+        backend=backend,
+        model=model,
+        revision=revision,
         device=device,
+        vllm_base_url=vllm_base_url,
+        vllm_api_key=vllm_api_key,
+        vllm_model=vllm_model,
+        vllm_timeout=vllm_timeout,
+        vllm_response_format=vllm_response_format,
+        nvidia_base_url=nvidia_base_url,
+        nvidia_api_key=nvidia_api_key,
+        nvidia_model=nvidia_model,
+        nvidia_timeout=nvidia_timeout,
+        siliconflow_base_url=siliconflow_base_url,
+        siliconflow_api_key=siliconflow_api_key,
+        siliconflow_model=siliconflow_model,
+        siliconflow_timeout=siliconflow_timeout,
         max_new_tokens=768,
         retries=1,
         temperature=0.2,
         top_p=1.0,
         seed=SEEDS[0],
         enable_thinking=False,
-        revision=revision,
     )
     rag = TwoStageRAG(config)
-    model_revision = client.model_revision
+    shared_client = (
+        resolved_supervisor_backend == backend
+        and resolved_supervisor_model == model
+        and supervisor_revision == revision
+    )
+    supervisor_client = (
+        client
+        if shared_client
+        else create_experiment_json_client(
+            backend=resolved_supervisor_backend,
+            model=resolved_supervisor_model,
+            revision=supervisor_revision,
+            device=device,
+            vllm_base_url=vllm_base_url,
+            vllm_api_key=vllm_api_key,
+            vllm_model=vllm_model,
+            vllm_timeout=vllm_timeout,
+            vllm_response_format=vllm_response_format,
+            nvidia_base_url=nvidia_base_url,
+            nvidia_api_key=nvidia_api_key,
+            nvidia_model=nvidia_model,
+            nvidia_timeout=nvidia_timeout,
+            siliconflow_base_url=siliconflow_base_url,
+            siliconflow_api_key=siliconflow_api_key,
+            siliconflow_model=siliconflow_model,
+            siliconflow_timeout=siliconflow_timeout,
+            max_new_tokens=768,
+            retries=1,
+            temperature=0.2,
+            top_p=1.0,
+            seed=SEEDS[0],
+            enable_thinking=False,
+        )
+    )
+    model_revision = _combined_model_revision(supervisor_client, client)
     completed_this_call: list[dict[str, Any]] = []
     for manifest_item in manifest:
         task = dict(tasks[manifest_item["task_id"]])
@@ -562,7 +691,8 @@ def run_reliability_experiment(
             while attempts[key] < int(max_attempts):
                 record = _run_one(
                     config=config,
-                    client=client,
+                    supervisor_client=supervisor_client,
+                    subagent_client=client,
                     rag=rag,
                     method=method,
                     task=task,
@@ -604,8 +734,16 @@ def run_reliability_experiment(
             "manifest_instances_on_shard": len(manifest),
             "executed_this_call": len(completed_this_call),
             "records_path": str(records_path),
-            "model": model,
+            "backend": getattr(supervisor_client, "backend", backend),
+            "model": resolved_supervisor_model,
+            "served_model": supervisor_client.model_name,
             "model_revision": model_revision,
+            "supervisor_backend": getattr(supervisor_client, "backend", backend),
+            "supervisor_model": supervisor_client.model_name,
+            "supervisor_revision": supervisor_client.model_revision,
+            "subagent_backend": getattr(client, "backend", backend),
+            "subagent_model": client.model_name,
+            "subagent_revision": client.model_revision,
         }
     )
     (output / f"summary-gpu{shard_index}.json").write_text(

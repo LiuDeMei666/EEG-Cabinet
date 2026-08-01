@@ -179,6 +179,23 @@ def command_reliability_experiment(args) -> int:
         model=args.model,
         revision=args.revision,
         device=args.device,
+        backend=args.backend,
+        vllm_base_url=args.vllm_base_url,
+        vllm_api_key=args.vllm_api_key,
+        vllm_model=args.vllm_model,
+        vllm_timeout=args.vllm_timeout,
+        vllm_response_format=not args.no_vllm_response_format,
+        nvidia_base_url=args.nvidia_base_url,
+        nvidia_api_key=args.nvidia_api_key,
+        nvidia_model=args.nvidia_model,
+        nvidia_timeout=args.nvidia_timeout,
+        siliconflow_base_url=args.siliconflow_base_url,
+        siliconflow_api_key=args.siliconflow_api_key,
+        siliconflow_model=args.siliconflow_model,
+        siliconflow_timeout=args.siliconflow_timeout,
+        supervisor_model=args.supervisor_model,
+        supervisor_revision=args.supervisor_revision,
+        supervisor_backend=args.supervisor_backend,
         methods=args.methods,
         phase=args.phase,
         manifest_path=args.manifest,
@@ -208,6 +225,12 @@ def command_controlled_plan_experiment(args) -> int:
         model=args.model,
         revision=args.revision,
         device=args.device,
+        backend=args.backend,
+        vllm_base_url=args.vllm_base_url,
+        vllm_api_key=args.vllm_api_key,
+        vllm_model=args.vllm_model,
+        vllm_timeout=args.vllm_timeout,
+        vllm_response_format=not args.no_vllm_response_format,
         methods=args.methods,
         shard_index=args.shard_index,
         num_shards=args.num_shards,
@@ -215,6 +238,78 @@ def command_controlled_plan_experiment(args) -> int:
     )
     _print(summary)
     return 0
+
+
+def _add_backend_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--backend",
+        choices=["transformers", "vllm", "nvidia", "siliconflow"],
+        default="transformers",
+        help="LLM backend. Default preserves the original local Transformers protocol.",
+    )
+    parser.add_argument(
+        "--vllm-base-url",
+        default="http://127.0.0.1:8001/v1",
+        help="OpenAI-compatible vLLM endpoint used when --backend vllm.",
+    )
+    parser.add_argument(
+        "--vllm-api-key",
+        default="EMPTY",
+        help="API key placeholder for OpenAI-compatible vLLM endpoints.",
+    )
+    parser.add_argument(
+        "--vllm-model",
+        help="Optional served-model name if it differs from --model.",
+    )
+    parser.add_argument(
+        "--vllm-timeout",
+        type=int,
+        default=120,
+        help="Per-request timeout in seconds for vLLM requests.",
+    )
+    parser.add_argument(
+        "--no-vllm-response-format",
+        action="store_true",
+        help="Disable OpenAI JSON response_format for older vLLM servers.",
+    )
+    parser.add_argument(
+        "--nvidia-base-url",
+        default="https://integrate.api.nvidia.com/v1",
+        help="NVIDIA Build OpenAI-compatible endpoint.",
+    )
+    parser.add_argument(
+        "--nvidia-api-key",
+        help="NVIDIA Build key. Prefer the NVIDIA_API_KEY environment variable.",
+    )
+    parser.add_argument(
+        "--nvidia-model",
+        help="Optional NVIDIA served-model name if it differs from --model.",
+    )
+    parser.add_argument(
+        "--nvidia-timeout",
+        type=int,
+        default=120,
+        help="Per-request NVIDIA Build timeout in seconds.",
+    )
+    parser.add_argument(
+        "--siliconflow-base-url",
+        default="https://api.siliconflow.cn/v1",
+        help="SiliconFlow OpenAI-compatible endpoint.",
+    )
+    parser.add_argument(
+        "--siliconflow-api-key",
+        help="SiliconFlow key. Prefer the SILICONFLOW_API_KEY environment variable.",
+    )
+    parser.add_argument(
+        "--siliconflow-model",
+        help="Optional SiliconFlow served-model name if it differs from --model.",
+    )
+    parser.add_argument(
+        "--siliconflow-timeout",
+        type=int,
+        default=120,
+        help="Per-request SiliconFlow timeout in seconds.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -308,6 +403,23 @@ def build_parser() -> argparse.ArgumentParser:
     formal.add_argument("--model", default=DEFAULT_MODEL)
     formal.add_argument("--revision")
     formal.add_argument("--device", default="cuda:0")
+    _add_backend_args(formal)
+    formal.add_argument(
+        "--supervisor-model",
+        help="Optional Supervisor/Prime Minister model; defaults to --model.",
+    )
+    formal.add_argument(
+        "--supervisor-revision",
+        help="Optional Supervisor/Prime Minister model revision label.",
+    )
+    formal.add_argument(
+        "--supervisor-backend",
+        choices=["transformers", "vllm", "nvidia", "siliconflow"],
+        help=(
+            "Optional Supervisor/Prime Minister backend; defaults to --backend. "
+            "Use --backend vllm with --supervisor-backend nvidia for the hybrid setup."
+        ),
+    )
     formal.add_argument("--methods", nargs="+", choices=list(METHODS), default=list(METHODS))
     formal.add_argument("--phase", choices=["preflight", "full"], default="full")
     formal.add_argument("--manifest")
@@ -344,6 +456,7 @@ def build_parser() -> argparse.ArgumentParser:
     controlled_run.add_argument("--model", default=DEFAULT_MODEL)
     controlled_run.add_argument("--revision")
     controlled_run.add_argument("--device", default="cuda:0")
+    _add_backend_args(controlled_run)
     controlled_run.add_argument(
         "--methods",
         nargs="+",
